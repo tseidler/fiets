@@ -1,0 +1,195 @@
+// Realistische renner uit public/models/rider.glb (tools/bikes/build_rider.py).
+// Het model bestaat uit starre lichaamsdelen met hun oorsprong in het gewricht;
+// hier worden ze tot een skelet gezet en in de houding van de gekozen fiets
+// gebracht:
+//   - bekken op het zadel (anker 'saddle' uit het fietsmodel),
+//   - romphoek zó dat de handen het stuur halen met gebogen ellebogen,
+//   - armen via 2-bone-IK naar het handanker (tijdritfiets: ellebogen op de
+//     armsteunen), hoofd omhoog zodat de renner vooruit kijkt,
+//   - benen: hip/knee/foot-groups die buildRig in models.js elke frame via IK
+//     op de pedalen zet (voet blijft vlak, enkel achter de pedaalas).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { riderJerseyTexture, sleeveTexture } from './textures.js';
+
+// Maten: moeten gelijk zijn aan tools/bikes/build_rider.py.
+const UPPER = 0.29, FORE = 0.30, THIGH = 0.43, SHIN = 0.43;
+const SHOULDER = [0.175, 0.465, 0.0];
+const NECK = [0.0, 0.56, 0.01];
+const HIP_X = 0.095;
+const HIP_ABOVE_SADDLE = 0.08; // heupgewricht boven het zadeloppervlak
+const HEAD_PITCH = 0.12; // absolute hoofdhoek: blik vooruit, iets omlaag
+// Enkel t.o.v. het pedaalmidden bij een vlakke voet (bal van de voet op de as).
+export const ANKLE_UP = 0.092, ANKLE_BACK = -0.08;
+export const FOOT_TILT = 0.08;
+
+const PARTS = ['Torso', 'Head', 'UpperArmL', 'UpperArmR', 'ForearmL', 'ForearmR', 'Thigh', 'Shin', 'Foot'];
+const SOCK_ACCENT = { yellow: 0xdca800, polka: 0xe02020, green: 0x1d8a3a };
+
+let parts = null;
+
+export async function preloadRiderModel() {
+  try {
+    const gltf = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/rider.glb`);
+    const found = {};
+    for (const n of PARTS) {
+      const o = gltf.scene.getObjectByName(n);
+      if (!o) throw new Error(`deel '${n}' ontbreekt`);
+      o.traverse((c) => {
+        if (!c.isMesh) return;
+        c.userData.shared = true;
+        for (const m of Array.isArray(c.material) ? c.material : [c.material]) m.userData.shared = true;
+      });
+      found[n] = o;
+    }
+    parts = found;
+    return true;
+  } catch (e) {
+    console.warn(`Rennermodel niet geladen (${e.message}), procedurele renner`);
+    return false;
+  }
+}
+
+export const hasRiderModel = () => parts !== null;
+
+// Per renner eigen materialen voor huid, trui, mouwen, helm en sokrand; de
+// rest (broek, schoenen, bril...) blijft gedeeld met het template.
+function riderMaterials(char, number) {
+  return {
+    Skin: new THREE.MeshStandardMaterial({ color: char.skin, roughness: 0.62 }),
+    Jersey: new THREE.MeshStandardMaterial({ map: riderJerseyTexture(char.jersey, number), roughness: 0.62 }),
+    Sleeve: new THREE.MeshStandardMaterial({ map: sleeveTexture(char.jersey), roughness: 0.62 }),
+    Helmet: new THREE.MeshPhysicalMaterial({
+      color: char.helmet, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.15,
+    }),
+    SockAccent: new THREE.MeshStandardMaterial({ color: SOCK_ACCENT[char.jersey] ?? 0x17181c, roughness: 0.7 }),
+  };
+}
+
+function cloneWith(name, mats) {
+  const o = parts[name].clone(true);
+  o.position.set(0, 0, 0);
+  o.rotation.set(0, 0, 0);
+  o.traverse((c) => {
+    if (c.isMesh && !Array.isArray(c.material) && mats[c.material.name]) c.material = mats[c.material.name];
+  });
+  return o;
+}
+
+const _m = new THREE.Matrix4();
+// Group op `from`, lokale -y wijst naar `to` (ledematen hangen langs -y),
+// lokale +z zo veel mogelijk naar voren/boven (biceps en duim goed gedraaid).
+function orientLimb(group, from, to) {
+  const y = new THREE.Vector3().subVectors(from, to).normalize();
+  const z = new THREE.Vector3(0, 0.6, 0.8);
+  z.addScaledVector(y, -z.dot(y));
+  if (z.lengthSq() < 1e-6) z.set(1, 0, 0).addScaledVector(y, -y.x);
+  z.normalize();
+  const x = new THREE.Vector3().crossVectors(y, z);
+  group.quaternion.setFromRotationMatrix(_m.makeBasis(x, y, z));
+  group.position.copy(from);
+}
+
+// Elleboog voor schouder S en hand H: 2-bone-IK, elleboog naar buiten/omlaag.
+function elbowIK(S, H, side) {
+  const d = Math.min(Math.max(S.distanceTo(H), 0.08), UPPER + FORE - 0.002);
+  const u = new THREE.Vector3().subVectors(H, S).normalize();
+  const cosA = (UPPER * UPPER + d * d - FORE * FORE) / (2 * UPPER * d);
+  const a = Math.acos(Math.min(1, Math.max(-1, cosA)));
+  const pole = new THREE.Vector3(0.55 * side, -1, -0.25);
+  pole.addScaledVector(u, -pole.dot(u)).normalize();
+  return S.clone().addScaledVector(u, UPPER * Math.cos(a)).addScaledVector(pole, UPPER * Math.sin(a));
+}
+
+function shoulderAt(hip, theta, side) {
+  const c = Math.cos(theta), s = Math.sin(theta);
+  return new THREE.Vector3(
+    SHOULDER[0] * side,
+    hip.y + SHOULDER[1] * c - SHOULDER[2] * s,
+    hip.z + SHOULDER[1] * s + SHOULDER[2] * c,
+  );
+}
+
+// Romphoek (rad voorover vanaf verticaal) waarbij de armen mooi gebogen het
+// stuur halen; met elleboog-anker: bovenarm net lang genoeg tot de armsteun.
+function solveTorso(hip, hand, elbow) {
+  let best = 0.9, err = Infinity;
+  const target = elbow ? UPPER * 0.97 : (UPPER + FORE) * 0.86;
+  const goal = elbow ?? hand;
+  for (let t = 0.4; t <= 1.45; t += 0.01) {
+    const e = Math.abs(shoulderAt(hip, t, 1).distanceTo(goal) - target);
+    if (e < err) { err = e; best = t; }
+  }
+  return best;
+}
+
+// anchors: uit het fietsmodel (saddle / hands / elbows, rig-coördinaten,
+// x = afstand tot het midden). Zonder anchors: houding van de procedurele fiets.
+export function buildRealRider(char, bike, anchors, number) {
+  const isMtb = bike?.type === 'mtb';
+  const mats = riderMaterials(char, number);
+  const g = new THREE.Group();
+  const sad = anchors?.saddle;
+  const hip = new THREE.Vector3(0, (sad ? sad[1] : 1.0) + HIP_ABOVE_SADDLE, sad ? sad[2] : -0.27);
+  const H = anchors?.hands ?? (isMtb ? [0.25, 1.1, 0.45] : [0.2, 1.0, 0.54]);
+  const E = anchors?.elbows ?? null;
+  const handL = new THREE.Vector3(H[0], H[1], H[2]);
+  const elbowL = E ? new THREE.Vector3(E[0], E[1], E[2]) : null;
+
+  const theta = solveTorso(hip, handL, elbowL);
+  const torso = new THREE.Group();
+  torso.position.copy(hip);
+  torso.rotation.x = theta;
+  torso.add(cloneWith('Torso', mats));
+  g.add(torso);
+
+  const head = new THREE.Group();
+  head.position.set(NECK[0], NECK[1], NECK[2]);
+  head.rotation.x = HEAD_PITCH - theta;
+  head.add(cloneWith('Head', mats));
+  torso.add(head);
+
+  // Armen in rig-ruimte (side +1 = +x = linkerkant van de renner).
+  for (const side of [1, -1]) {
+    const S = shoulderAt(hip, theta, side);
+    const hand = new THREE.Vector3(H[0] * side, H[1], H[2]);
+    let el;
+    if (E) {
+      const target = new THREE.Vector3(E[0] * side, E[1], E[2]);
+      el = S.clone().add(target.sub(S).normalize().multiplyScalar(UPPER));
+    } else {
+      el = elbowIK(S, hand, side);
+    }
+    const sfx = side > 0 ? 'L' : 'R';
+    const upper = new THREE.Group();
+    orientLimb(upper, S, el);
+    upper.add(cloneWith(`UpperArm${sfx}`, mats));
+    const fore = new THREE.Group();
+    const end = el.clone().add(hand.clone().sub(el).normalize().multiplyScalar(FORE));
+    orientLimb(fore, el, end);
+    fore.add(cloneWith(`Forearm${sfx}`, mats));
+    g.add(upper, fore);
+  }
+
+  const mkLeg = (side) => {
+    const hipG = new THREE.Group();
+    hipG.position.set(HIP_X * side, hip.y, hip.z);
+    hipG.add(cloneWith('Thigh', mats));
+    const knee = new THREE.Group();
+    knee.position.y = -THIGH;
+    knee.add(cloneWith('Shin', mats));
+    const foot = new THREE.Group();
+    foot.position.y = -SHIN;
+    foot.add(cloneWith('Foot', mats));
+    knee.add(foot);
+    hipG.add(knee);
+    g.add(hipG);
+    return { hip: hipG, knee, foot };
+  };
+  g.userData = {
+    legR: mkLeg(1),
+    legL: mkLeg(-1),
+    ik: { hipY: hip.y, hipZ: hip.z, L1: THIGH, L2: SHIN, footY: ANKLE_UP, footZ: ANKLE_BACK, tilt: FOOT_TILT },
+  };
+  return g;
+}

@@ -7,6 +7,7 @@ import {
   frameDecalTexture, discTexture, sockTexture, isLightColor,
 } from './textures.js';
 import { buildModelBike } from './bikeModels.js';
+import { buildRealRider, hasRiderModel } from './rider.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -419,19 +420,25 @@ const IK_HIPY = 1.0, IK_HIPZ = -0.18;
 const IK_BBY = 0.42, IK_BBZ = 0.02, IK_PEDR = 0.17;
 const IK_L1 = 0.42, IK_L2 = 0.41; // dij, scheen
 const IK_KNEE = 1; // teken van de elleboog-oplossing (knie naar voren)
+// IK-maten van de procedurele renner; de GLB-renner (rider.js) levert eigen
+// maten via userData.ik (heup op het zadel, langere benen, vlakke voet).
+const IK_DEFAULT = { hipY: IK_HIPY, hipZ: IK_HIPZ, L1: IK_L1, L2: IK_L2, footY: 0.05, footZ: 0, tilt: 0 };
 
-function solveLegIK(leg, ty, tz) {
-  let wy = IK_HIPY - ty, wz = IK_HIPZ - tz;
+function solveLegIK(leg, ik, ty, tz) {
+  const { L1, L2 } = ik;
+  let wy = ik.hipY - ty, wz = ik.hipZ - tz;
   let d = Math.hypot(wy, wz);
-  const hi = IK_L1 + IK_L2 - 0.02;
+  const hi = L1 + L2 - 0.02;
   if (d < 0.03) d = 0.03; else if (d > hi) d = hi;
   const gamma = Math.atan2(wz, wy);
-  let cosB = (IK_L1 * IK_L1 + d * d - IK_L2 * IK_L2) / (2 * IK_L1 * d);
+  let cosB = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d);
   cosB = cosB < -1 ? -1 : cosB > 1 ? 1 : cosB;
   const phi1 = gamma - IK_KNEE * Math.acos(cosB);
-  const delta = Math.atan2(wz - IK_L1 * Math.sin(phi1), wy - IK_L1 * Math.cos(phi1));
+  const delta = Math.atan2(wz - L1 * Math.sin(phi1), wy - L1 * Math.cos(phi1));
   leg.hip.rotation.x = phi1;
   leg.knee.rotation.x = delta - phi1;
+  // Voet vlak houden (absolute hoek = tilt, teen iets omlaag).
+  if (leg.foot) leg.foot.rotation.x = ik.tilt - delta;
 }
 
 // Renner + fiets als één rig, met animate(dt, {phase, speed}).
@@ -440,7 +447,10 @@ export function buildRig(char, bike) {
   const g = new THREE.Group();
   // Extern GLB-model als dat er is (zie bikeModels.js), anders procedureel.
   const b = buildModelBike(bike) ?? buildBike(bike);
-  const r = buildRider(char, bike, b.userData.anchors);
+  const number = NUMBERS[char.id] ?? KIND_NUMBERS[char.jersey] ?? 1;
+  const r = hasRiderModel()
+    ? buildRealRider(char, bike, b.userData.anchors, number)
+    : buildRider(char, bike, b.userData.anchors);
   g.add(b, r);
   g.traverse((o) => {
     if (o.isMesh) o.castShadow = !o.userData.noShadow;
@@ -451,6 +461,7 @@ export function buildRig(char, bike) {
   const pedal0 = pedals[0];
   const pedal1 = pedals[1];
   const { legL, legR } = r.userData;
+  const ik = r.userData.ik ?? IK_DEFAULT;
   // Hot loop: uitsluitend scalaire operaties, nul allocaties.
   g.userData.animate = (dt, { phase = 0, speed = 0 } = {}) => {
     wheelF.rotation.x += (speed * dt) / WHEEL_R;
@@ -458,12 +469,12 @@ export function buildRig(char, bike) {
     crank.rotation.x = phase;
     pedal0.rotation.x = -phase;
     pedal1.rotation.x = -phase;
-    // Voeten volgen de pedalen exact via IK. Doel = pedaalmidden + kleine
-    // opwaartse offset zodat de zool op het pedaal rust. Rechter- en linkerbeen
+    // Voeten volgen de pedalen exact via IK. Doel = enkel: pedaalmidden +
+    // offset (zool op het pedaal, bal van de voet boven de as). De benen
     // staan een halve slag uit fase (pedalen tegenover elkaar).
     const cp = Math.cos(phase), sp = Math.sin(phase);
-    solveLegIK(legR, A.bbY - A.pedR * cp + 0.05, A.bbZ - A.pedR * sp);
-    solveLegIK(legL, A.bbY + A.pedR * cp + 0.05, A.bbZ + A.pedR * sp);
+    solveLegIK(legR, ik, A.bbY - A.pedR * cp + ik.footY, A.bbZ - A.pedR * sp + ik.footZ);
+    solveLegIK(legL, ik, A.bbY + A.pedR * cp + ik.footY, A.bbZ + A.pedR * sp + ik.footZ);
   };
   return g;
 }

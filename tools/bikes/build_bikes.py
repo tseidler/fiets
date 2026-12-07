@@ -103,10 +103,11 @@ def common_mats():
 class MB:
     """Verzamelt geometrie in één bmesh met een eigen materiaallijst."""
 
-    def __init__(self, name):
+    def __init__(self, name, uv=False):
         self.name = name
         self.bm = bmesh.new()
         self.mats = []
+        self.uv = self.bm.loops.layers.uv.verify() if uv else None
 
     def mi(self, m):
         if m not in self.mats:
@@ -157,19 +158,22 @@ def _interp(vals, u):
     return vals[i] * (1 - t) + vals[i + 1] * t
 
 
-def sweep(mb, pts, w, d, m, segs=16, ex=2.0, per=6, caps=True, smooth=True):
+def sweep(mb, pts, w, d, m, segs=16, ex=2.0, per=6, caps=True, smooth=True, ref=None):
     """Doorsnede (superellips: w = breedte langs de zij-as, d = diepte in het
     zijvlak) langs een pad van spelpunten (x, s, h). w/d mogen lijsten zijn
-    (één waarde per invoerpunt). ex > 2 maakt de doorsnede hoekiger (aero)."""
+    (één waarde per invoerpunt). ex > 2 maakt de doorsnede hoekiger (aero).
+    m mag een functie u → materiaal zijn (u = 0..1 langs het pad); ref is een
+    vaste zij-as (Blender-vector) i.p.v. de automatische keuze. Een MB met
+    uv=True krijgt UV's: u rond de doorsnede, v langs het pad."""
     path, us = spline([V(*p) for p in pts], per)
     n = len(path)
     rings = []
     for i, p in enumerate(path):
         T = (path[min(i + 1, n - 1)] - path[max(i - 1, 0)]).normalized()
-        ref = Vector((1, 0, 0))
-        if abs(T.dot(ref)) > 0.9:
-            ref = Vector((0, 0, 1))
-        side = (ref - T * T.dot(ref)).normalized()
+        r_ = Vector(ref) if ref is not None else Vector((1, 0, 0))
+        if ref is None and abs(T.dot(r_)) > 0.9:
+            r_ = Vector((0, 0, 1))
+        side = (r_ - T * T.dot(r_)).normalized()
         N = T.cross(side)
         ww, dd = _interp(w, us[i]) / 2, _interp(d, us[i]) / 2
         ring = []
@@ -180,16 +184,21 @@ def sweep(mb, pts, w, d, m, segs=16, ex=2.0, per=6, caps=True, smooth=True):
             cy = math.copysign(abs(s_) ** (2 / ex), s_)
             ring.append(mb.bm.verts.new(p + side * (ww * cx) + N * (dd * cy)))
         rings.append(ring)
-    mi = mb.mi(m)
-    for a, b in zip(rings, rings[1:]):
+    mat_at = m if callable(m) else (lambda u: m)
+    for k, (a, b) in enumerate(zip(rings, rings[1:])):
+        mi = mb.mi(mat_at((us[k] + us[k + 1]) / 2))
         for j in range(segs):
             f = mb.bm.faces.new((a[j], a[(j + 1) % segs], b[(j + 1) % segs], b[j]))
             f.material_index = mi
             f.smooth = smooth
+            if mb.uv is not None:
+                u0, u1 = j / segs, (j + 1) / segs
+                for loop, uv in zip(f.loops, ((u0, us[k]), (u1, us[k]), (u1, us[k + 1]), (u0, us[k + 1]))):
+                    loop[mb.uv].uv = uv
     if caps:
-        for ring in (rings[0][::-1], rings[-1]):
+        for ring, u in ((rings[0][::-1], 0.0), (rings[-1], 1.0)):
             f = mb.bm.faces.new(ring)
-            f.material_index = mi
+            f.material_index = mb.mi(mat_at(u))
             f.smooth = False
 
 
@@ -601,7 +610,11 @@ def caliper(mb, c, rr, ang, m, x=-0.046):
          0.032, 0.03, m, ex=3.5)
 
 
+_SADDLE = {}
+
+
 def saddle(mb, cs, top, m, rail_m, L=0.27, W=0.14, nose=0.034, th=0.03):
+    _SADDLE['pos'] = (cs, top)  # anker voor het bekken van de renner
     ss = [-0.48, -0.40, -0.22, 0.0, 0.18, 0.36, 0.52]
     ws = [W * 0.8, W, W * 0.92, W * 0.55, nose * 1.35, nose * 1.05, nose * 0.75]
     ds = [th * 0.85, th, th, th * 0.9, th * 0.8, th * 0.75, th * 0.6]
@@ -1133,7 +1146,7 @@ def export_glb(coll, path):
         export_normals=True, export_vertex_color='ACTIVE', export_animations=False)
 
 
-def render(path, view):
+def render(path, view, focus_h=0.55, scale=1.8):
     sc = bpy.context.scene
     cam = bpy.data.objects.get('BikeCam')
     if cam is None:
@@ -1155,15 +1168,15 @@ def render(path, view):
     bg.inputs[1].default_value = 0.9
     if view == 'side':
         cam.data.type = 'ORTHO'
-        cam.data.ortho_scale = 1.8
+        cam.data.ortho_scale = scale
         # vanaf rechts (aandrijfkant), voorwiel rechts in beeld zoals op de foto's
-        cam.location = (-3.0, 0.0, 0.6)
+        cam.location = (-3.0, 0.0, focus_h + 0.05)
         cam.rotation_euler = (math.radians(90), 0, math.radians(-90))
     else:
         cam.data.type = 'PERSP'
         cam.data.lens = 50
         loc = Vector((-2.0, -2.1, 1.25)) if view == '34' else Vector((2.0, -2.1, 1.25))
-        tgt = Vector((0, 0, 0.55))
+        tgt = Vector((0, 0, focus_h))
         cam.location = loc
         cam.rotation_euler = (tgt - loc).to_track_quat('-Z', 'Y').to_euler()
     sc.camera = cam
@@ -1186,6 +1199,8 @@ def run(ids=None, export=True, render_dir=None, views=('side', '34')):
         frame['hands'] = [round(hands[0], 4), round(hands[1], 4), round(hands[2], 4)]
         if elbows:
             frame['elbows'] = [round(v, 4) for v in elbows]
+        cs, top = _SADDLE['pos']
+        frame['saddle'] = [0.0, round(top, 4), round(cs, 4)]
         stats = {o.name: len(o.data.polygons) for o in coll.objects if o.type == 'MESH'}
         if export:
             path = os.path.join(OUT_DIR, bid + '.glb')

@@ -119,6 +119,88 @@ export function jerseyTexture(kind, number = 1) {
   });
 }
 
+// Trui voor de renner uit public/models/rider.glb (zie tools/bikes/build_rider.py):
+// u rond de romp (0 = linkerzij, 0.25 = rug, 0.5 = rechterzij, 0.75 = borst),
+// v van zitvlak (0) naar nek (1). glTF-UV's: canvas-y = (1 - v) * 512 met
+// flipY = false. De trui loopt van de zoom (v = 0.30, y ≈ 358) tot de kraag.
+export function riderJerseyTexture(kind, number = 1) {
+  const t = makeTex(`rjersey:${kind}:${number}`, 512, 512, (g) => {
+    g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
+    g.fillRect(0, 0, 512, 512);
+    // zijpanelen onder de armen
+    g.fillStyle = JERSEY_SIDE[kind] ?? '#e0e0e0';
+    for (const x of [0, 256, 512]) g.fillRect(x - 26, 0, 52, 512);
+    g.fillStyle = 'rgba(0,0,0,0.045)';
+    for (let y = 0; y < 512; y += 3) g.fillRect(0, y, 512, 1);
+    if (kind === 'polka') {
+      g.fillStyle = '#e02020';
+      for (let y = 0; y < 9; y++) {
+        for (let x = 0; x < 12; x++) {
+          g.beginPath();
+          g.arc(x * 43 + (y % 2 ? 21 : 0), y * 42 + 12, 10, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+    // kraag, zoom en rits op de borst
+    g.fillStyle = 'rgba(20,22,28,0.85)';
+    g.fillRect(0, 0, 512, 16);
+    g.fillRect(0, 344, 512, 14);
+    g.fillStyle = 'rgba(20,22,28,0.5)';
+    g.fillRect(382, 16, 4, 328);
+    // borst: logo
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = kind === 'green' ? '#ffffff' : '#14161c';
+    g.font = 'italic 900 42px "Arial Black", Arial, sans-serif';
+    g.fillText('FIETS!', 384, 200, 120);
+    g.font = '700 17px Arial, sans-serif';
+    g.fillText('TEAM TERRY', 384, 236, 110);
+    // rug: logo over de schouders, rugnummer, drie zakken onderaan
+    g.font = 'italic 900 34px "Arial Black", Arial, sans-serif';
+    g.fillText('FIETS!', 128, 120, 150);
+    g.fillStyle = '#f7f7f2';
+    g.fillRect(84, 160, 88, 92);
+    g.strokeStyle = 'rgba(0,0,0,0.35)';
+    g.lineWidth = 3;
+    g.strokeRect(84, 160, 88, 92);
+    g.fillStyle = '#111111';
+    g.font = '900 60px "Arial Black", Arial, sans-serif';
+    g.fillText(String(number), 128, 208, 74);
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    g.fillRect(58, 282, 140, 56);
+    g.strokeStyle = 'rgba(0,0,0,0.35)';
+    g.lineWidth = 2.5;
+    g.strokeRect(58, 282, 140, 56);
+    g.beginPath();
+    g.moveTo(105, 282); g.lineTo(105, 338);
+    g.moveTo(151, 282); g.lineTo(151, 338);
+    g.stroke();
+  });
+  t.flipY = false;
+  return t;
+}
+
+// Mouwstof (schouderkop + bovenarm): truikleur, bolletjes bij de bergtrui.
+export function sleeveTexture(kind) {
+  const t = makeTex(`rsleeve:${kind}`, 256, 256, (g) => {
+    g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
+    g.fillRect(0, 0, 256, 256);
+    if (kind === 'polka') {
+      g.fillStyle = '#e02020';
+      for (let y = 0; y < 6; y++) {
+        for (let x = 0; x < 6; x++) {
+          g.beginPath();
+          g.arc(x * 43 + (y % 2 ? 21 : 0), y * 43 + 20, 10, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+  });
+  t.flipY = false;
+  return t;
+}
+
 // Gezicht op equirect-bol (u=0.25 kijkt +z → x=64). De features staan iets
 // onder de evenaar zodat ze onder de helmrand uitkomen.
 export function faceTexture(skinHex) {

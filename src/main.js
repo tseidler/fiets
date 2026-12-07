@@ -4,6 +4,7 @@ import { CHARACTERS, BIKES, BIKE_MODELS, bikeById } from './data.js';
 import { STAGES, drawProfile } from './stages.js';
 import { buildRig } from './models.js';
 import { preloadBikeModels } from './bikeModels.js';
+import { preloadRiderModel } from './rider.js';
 import { preloadEnvModels } from './envModels.js';
 import { Showroom } from './menus.js';
 import { Race } from './game.js';
@@ -231,10 +232,10 @@ function loop() {
 showTitle();
 loop();
 
-// GLB-modellen (fietsen + decor-huizen) laden op de achtergrond; tot die
+// GLB-modellen (fietsen, renner + decor-huizen) laden op de achtergrond; tot die
 // tijd (en bij mislukken) is alles procedureel. Showroom verversen zodra
 // de fietsen er zijn.
-preloadBikeModels().then((ok) => {
-  if (ok && state !== 'race') updateShowroom();
+Promise.all([preloadBikeModels(), preloadRiderModel()]).then(([bikes, rider]) => {
+  if ((bikes || rider) && state !== 'race') updateShowroom();
 });
 preloadEnvModels();

@@ -34,4 +34,5 @@ Open daarna http://localhost:5173 in Chrome.
 - Renners en fietsen (kleuren, stats, welk model): `src/data.js`
 - Fietsmodellen: vijf GLB's in `public/models/bikes/` (klassieke racer, aero-racer, tijdritfiets, hardtail en full-suspension MTB). Ze worden gegenereerd door `tools/bikes/build_bikes.py` (Blender 4.2+): `blender -b -P tools/bikes/build_bikes.py`. Aandrijving zit rechts van de renner, remschijven links. Het kader wordt in het spel getint in de kleur van de gekozen fiets; de lak per model staat in `src/bikeModels.js`.
 - Obstakels en moeilijkheid: `src/world.js` (`OB_DEFS` en de spawn-afstanden in `Obstacles.update`)
+- Renner: `public/models/rider.glb`, gegenereerd door `tools/bikes/build_rider.py` (`blender -b -P tools/bikes/build_rider.py`). `src/rider.js` zet de lichaamsdelen in de houding van de gekozen fiets (bekken op het zadel, handen op het stuur, voeten op de pedalen).
 - Fysica (zwaartekracht, sprong, uitrollen): `src/game.js`

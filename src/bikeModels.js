@@ -94,10 +94,12 @@ function makeTemplate(scene) {
     anchors.bbZ = bb.z;
     anchors.pedR = Math.hypot(pc.y - bb.y, pc.z - bb.z);
   }
-  // Handen (en bij de tijdritfiets ellebogen op de armsteunen) voor de renner.
+  // Handen (en bij de tijdritfiets ellebogen op de armsteunen) en het zadel
+  // (bovenkant, midden) voor de houding van de renner.
   const frame = scene.getObjectByName('Frame');
   anchors.hands = anchorPoint(scene, frame, 'hands');
   anchors.elbows = anchorPoint(scene, frame, 'elbows');
+  anchors.saddle = anchorPoint(scene, frame, 'saddle');
 
   // Gedeeld over alle clones: geometrie en ongetinte materialen nooit
   // disposen met een rig mee (zie disposeObject in models.js).
