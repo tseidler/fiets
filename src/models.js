@@ -211,11 +211,11 @@ export function buildBike(def) {
   crank.position.copy(BB);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.012, 8, 28), gun);
   ring.rotation.y = Math.PI / 2;
-  ring.position.x = 0.06;
+  ring.position.x = -0.06; // aandrijving rechts van de renner (-x)
   crank.add(ring);
   for (let i = 0; i < 4; i++) {
     const spider = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.15, 0.03), gun);
-    spider.position.x = 0.055;
+    spider.position.x = -0.055;
     spider.rotation.x = (i * Math.PI) / 4;
     crank.add(spider);
   }
@@ -237,14 +237,14 @@ export function buildBike(def) {
   for (let i = 0; i < 3; i++) {
     const cog = new THREE.Mesh(new THREE.TorusGeometry(0.045 - i * 0.007, 0.006, 6, 20), gun);
     cog.rotation.y = Math.PI / 2;
-    cog.position.x = 0.045 + i * 0.009;
+    cog.position.x = -0.045 - i * 0.009;
     wheelB.add(cog);
   }
   // Achterderailleur-doosje.
-  g.add(box(0.025, 0.07, 0.035, gun, 0.05, 0.25, -0.58));
+  g.add(box(0.025, 0.07, 0.035, gun, -0.05, 0.25, -0.58));
 
   // Ketting-suggestie: gesloten lus om kettingblad (r≈0.10) en cassette
-  // (r≈0.045) in het YZ-vlak, als tube op x=0.06.
+  // (r≈0.045) in het YZ-vlak, als tube op x=-0.06.
   const chainPts = [
     [0.02, 0.52], [0.12, 0.42], [0.09, 0.35], [0.02, 0.32],       // om het blad
     [-0.16, 0.312], [-0.36, 0.30],                                 // onderloop
@@ -253,7 +253,7 @@ export function buildBike(def) {
   ];
   const chainCurve = new THREE.CatmullRomCurve3(chainPts.map(([z, y]) => V(0, y, z)), true);
   const chain = new THREE.Mesh(new THREE.TubeGeometry(chainCurve, 48, 0.008, 6, true), gun);
-  chain.position.x = 0.06;
+  chain.position.x = -0.06;
   g.add(chain);
 
   // Bidon + houder op de zadelbuis, evenwijdig aan SEATC–BB.
@@ -285,7 +285,9 @@ export function buildBike(def) {
 // Houding per fietstype (referentiefoto's): race = platte rug, diepe tuck,
 // handen op de hoods, ellebogen ingeklapt; MTB = rechterop, ellebogen wijd,
 // handen op de brede grips, helm met grote klep.
-export function buildRider(char, bike) {
+// anchors (optioneel, uit het fietsmodel): hands / elbows = [x, y, z] met x
+// als afstand tot het midden; zonder anchors de vaste houding per type.
+export function buildRider(char, bike, anchors = null) {
   const isMtb = bike?.type === 'mtb';
   const g = new THREE.Group();
   const number = NUMBERS[char.id] ?? KIND_NUMBERS[char.jersey] ?? 1;
@@ -349,10 +351,18 @@ export function buildRider(char, bike) {
 
   // Armen: schouder → elleboog (mouw) → stuur (huid), met handschoen-bolletjes.
   // Race: laag op de hoods, ellebogen ingeklapt; MTB: wijd op de brede bar.
+  // Met een handanker van het fietsmodel: handen op de hoods/grips/opzetstuur,
+  // elleboog uit het model (tijdritfiets: op de armsteun) of halverwege
+  // schouder en hand, iets naar buiten en omlaag gebogen.
+  const H = anchors?.hands;
+  const E = anchors?.elbows;
   for (const s of [-1, 1]) {
     const sh = V(0.17 * s, isMtb ? 1.31 : 1.22, isMtb ? 0.08 : 0.16);
-    const el = isMtb ? V(0.23 * s, 1.2, 0.26) : V(0.18 * s, 1.1, 0.33);
-    const hd = isMtb ? V(0.24 * s, 1.11, 0.46) : V(0.2 * s, 1.01, 0.55);
+    const hd = H ? V(H[0] * s, H[1], H[2]) : isMtb ? V(0.24 * s, 1.11, 0.46) : V(0.2 * s, 1.01, 0.55);
+    let el;
+    if (E) el = V(E[0] * s, E[1], E[2]);
+    else if (H) el = sh.clone().lerp(hd, 0.5).add(V((isMtb ? 0.05 : 0.02) * s, -0.03, -0.02));
+    else el = isMtb ? V(0.23 * s, 1.2, 0.26) : V(0.18 * s, 1.1, 0.33);
     g.add(tube(sh, el, 0.048, sleeve, 10));
     g.add(tube(el, hd, 0.037, skin, 10));
     const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), sleeve);
@@ -430,7 +440,7 @@ export function buildRig(char, bike) {
   const g = new THREE.Group();
   // Extern GLB-model als dat er is (zie bikeModels.js), anders procedureel.
   const b = buildModelBike(bike) ?? buildBike(bike);
-  const r = buildRider(char, bike);
+  const r = buildRider(char, bike, b.userData.anchors);
   g.add(b, r);
   g.traverse((o) => {
     if (o.isMesh) o.castShadow = !o.userData.noShadow;

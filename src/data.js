@@ -39,57 +39,68 @@ export const CHARACTERS = [
   },
 ];
 
+// Fietsmodellen (public/models/bikes/<id>.glb, gebouwd met
+// tools/bikes/build_bikes.py); elke variant hieronder tint er één in zijn kleur.
+export const BIKE_MODELS = {
+  cinelli: 'Klassieke racer',
+  giant: 'Aero-racer',
+  tt: 'Tijdritfiets',
+  hardtail: 'Hardtail MTB',
+  fullsus: 'Full-suspension MTB',
+};
+
 // 10 fietsen: 5 racefietsen + 5 mountainbikes.
 // top = topsnelheid (m/s), power = snelheidswinst per pedaalslag,
-// jump = sprongkracht-factor, paveGrip = snelheidsbehoud op kasseien (0..1).
+// jump = sprongkracht-factor, paveGrip = snelheidsbehoud op kasseien (0..1),
+// model = sleutel in BIKE_MODELS.
 export const BIKES = [
   {
-    id: 'rosso', name: 'Rosso Corsa', type: 'race', color: 0xd62828,
+    id: 'rosso', name: 'Rosso Corsa', type: 'race', model: 'cinelli', color: 0xd62828,
     top: 17.6, power: 1.5, jump: 0.95, paveGrip: 0.45,
     stats: { Snelheid: 5, Kracht: 3, Sprong: 2 },
   },
   {
-    id: 'noir', name: 'Carbone Noir', type: 'race', color: 0x23252c,
+    id: 'noir', name: 'Carbone Noir', type: 'race', model: 'tt', color: 0x23252c,
     top: 18.2, power: 1.38, jump: 0.92, paveGrip: 0.42,
     stats: { Snelheid: 5, Kracht: 2, Sprong: 1 },
   },
   {
-    id: 'bleu', name: 'Équipe Bleu', type: 'race', color: 0x1e50c8,
+    id: 'bleu', name: 'Équipe Bleu', type: 'race', model: 'giant', color: 0x1e50c8,
     top: 17.2, power: 1.55, jump: 0.95, paveGrip: 0.45,
     stats: { Snelheid: 4, Kracht: 3, Sprong: 2 },
   },
   {
-    id: 'blanc', name: 'Blanc Classique', type: 'race', color: 0xeceff4,
+    id: 'blanc', name: 'Blanc Classique', type: 'race', model: 'cinelli', color: 0xeceff4,
     top: 16.9, power: 1.6, jump: 1.0, paveGrip: 0.5,
     stats: { Snelheid: 4, Kracht: 4, Sprong: 2 },
   },
   {
-    id: 'jaune', name: 'Maillot Machine', type: 'race', color: 0xffd600,
+    id: 'jaune', name: 'Maillot Machine', type: 'race', model: 'giant', color: 0xffd600,
     top: 17.4, power: 1.5, jump: 0.95, paveGrip: 0.45,
     stats: { Snelheid: 5, Kracht: 3, Sprong: 2 },
   },
   {
-    id: 'forest', name: 'Forest Fury', type: 'mtb', color: 0x2e7d32,
+    id: 'forest', name: 'Forest Fury', type: 'mtb', model: 'hardtail', color: 0x2e7d32,
     top: 14.4, power: 1.78, jump: 1.3, paveGrip: 0.85,
     stats: { Snelheid: 3, Kracht: 4, Sprong: 4 },
   },
   {
-    id: 'oranje', name: 'Oranje Boven', type: 'mtb', color: 0xf77f00,
+    id: 'oranje', name: 'Oranje Boven', type: 'mtb', model: 'fullsus', color: 0xf77f00,
     top: 14.9, power: 1.7, jump: 1.24, paveGrip: 0.85,
     stats: { Snelheid: 3, Kracht: 4, Sprong: 4 },
   },
   {
-    id: 'peak', name: 'Purple Peak', type: 'mtb', color: 0x7b2cbf,
+    id: 'peak', name: 'Purple Peak', type: 'mtb', model: 'fullsus', color: 0x7b2cbf,
     top: 13.9, power: 1.85, jump: 1.36, paveGrip: 0.88,
     stats: { Snelheid: 2, Kracht: 5, Sprong: 5 },
   },
   {
-    id: 'ice', name: 'Alpine Ice', type: 'mtb', color: 0x00b4d8,
+    id: 'ice', name: 'Alpine Ice', type: 'mtb', model: 'hardtail', color: 0x00b4d8,
     top: 15.3, power: 1.62, jump: 1.18, paveGrip: 0.82,
     stats: { Snelheid: 4, Kracht: 3, Sprong: 3 },
   },
   {
-    id: 'rosa', name: 'Rosa Gravel', type: 'mtb', color: 0xf72585,
+    id: 'rosa', name: 'Rosa Gravel', type: 'mtb', model: 'hardtail', color: 0xf72585,
     top: 14.6, power: 1.74, jump: 1.28, paveGrip: 0.85,
     stats: { Snelheid: 3, Kracht: 4, Sprong: 4 },
   },

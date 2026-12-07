@@ -1,6 +1,6 @@
 // FIETS! — opstartpunt: renderer, menuflow en de game-loop.
 import * as THREE from 'three';
-import { CHARACTERS, BIKES, bikeById } from './data.js';
+import { CHARACTERS, BIKES, BIKE_MODELS, bikeById } from './data.js';
 import { STAGES, drawProfile } from './stages.js';
 import { buildRig } from './models.js';
 import { preloadBikeModels } from './bikeModels.js';
@@ -82,7 +82,7 @@ function renderCards() {
     if (state === 'char') {
       card.innerHTML = `${jerseySwatch(item.jersey)}<h3>${item.name}</h3><div class="card-title">${item.title}</div><p>${item.desc}</p>${statBars(item.stats)}`;
     } else if (state === 'bike') {
-      card.innerHTML = `${colorSwatch(item.color, item.type)}<h3>${item.name}</h3>${statBars(item.stats)}`;
+      card.innerHTML = `${colorSwatch(item.color, item.type)}<h3>${item.name}</h3><div class="card-title">${BIKE_MODELS[item.model] ?? ''}</div>${statBars(item.stats)}`;
     } else if (item === null) {
       // Willekeurig gegenereerd parcours (dobbelsteen).
       card.innerHTML = `<div class="stage-profile dice">🎲</div><h3>Willekeurig</h3><div class="card-title">Oneindig parcours</div><p class="stage-meta">Elke rit een uniek parcours — hoe ver kom jij?</p>`;
