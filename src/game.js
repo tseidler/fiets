@@ -128,8 +128,9 @@ export class Race {
     this.nextMilestone = (Math.floor(this.z / 1000) + 1) * 1000;
     this.nextColCheck = this.z + 250; // eerstvolgende z waarop we op een col checken
     this.curZone = null;
-    // Camerastandpunt (V): 0 = veraf, 1 = dichtbij recht achter, 2 = zijkant.
-    this.camMode = Math.min(2, Number(localStorage.getItem('fiets.cam') || 0));
+    // Camerastandpunt (V): 0 = veraf, 1 = dichtbij recht achter, 2 = zijkant,
+    // 3 = zijkant dichtbij (renner + fiets vullen het beeld).
+    this.camMode = Math.min(3, Number(localStorage.getItem('fiets.cam') || 0));
     this.best = Number(localStorage.getItem('fiets.best') || 0);
 
     this.camPos = new THREE.Vector3(
@@ -172,9 +173,9 @@ export class Race {
     if (e.code === 'Escape') { this.cb.onQuit(); return; }
     if (e.code === 'KeyP') { this.paused = !this.paused; this.toast(this.paused ? 'PAUZE' : 'Verder!', 900); return; }
     if (e.code === 'KeyV') {
-      this.camMode = (this.camMode + 1) % 3;
+      this.camMode = (this.camMode + 1) % 4;
       localStorage.setItem('fiets.cam', String(this.camMode));
-      this.toast(['Camera: VERAF', 'Camera: DICHTBIJ', 'Camera: ZIJKANT'][this.camMode], 900);
+      this.toast(['Camera: VERAF', 'Camera: DICHTBIJ', 'Camera: ZIJKANT', 'Camera: ZIJKANT DICHTBIJ'][this.camMode], 900);
       return;
     }
     // J vasthouden = blijven trappen; mag óók tijdens countdown/pauze alvast
@@ -558,6 +559,13 @@ export class Race {
       this._camTarget.set(curveHere + 8, 2.1 + hHere + airLift * 0.4, this.z);
       this._look.set(this.terrain.curveAt(this.z + 3), 1.0 + hHere + airLift * 0.4, this.z + 3);
       lerpRate = 9; // strak meebewegen, anders drijft de renner uit beeld
+    } else if (this.camMode === 3) {
+      // Zijkant dichtbij: ~2.4 m naast de renner op heuphoogte, gericht op het
+      // midden van renner + fiets. Nog strakker meebewegen dan de verre
+      // zijcamera, want op deze afstand valt elke achterstand meteen op.
+      this._camTarget.set(curveHere + 2.4, 1.1 + hHere + airLift * 0.8, this.z + 0.15);
+      this._look.set(this.terrain.curveAt(this.z + 0.3), 0.78 + hHere + airLift * 0.9, this.z + 0.3);
+      lerpRate = 16;
     } else {
       // Veraf (origineel).
       this._camTarget.set(

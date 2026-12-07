@@ -9,7 +9,7 @@ z vooruit). src/rider.js hangt ze in een skelet en zet de houding per fiets
 (romphoek, arm-IK naar het stuur, been-IK naar de pedalen).
 
   Torso      oorsprong = midden tussen de heupgewrichten, rechtop langs +y.
-             Schoudergewrichten op (±0.175, 0.465, 0), nek op (0, 0.56, 0.01).
+             Schoudergewrichten op (±0.175, 0.465, 0.02), nek op (0, 0.555, 0.03).
   Head       oorsprong = nekgewricht; hoofd, hals, helm, bril, oren.
   UpperArmL/R  van schouder (0) naar elleboog (0, -0.29, 0).
   ForearmL/R   van elleboog (0) naar greep (0, -0.30, 0), incl. handschoen.
@@ -39,8 +39,8 @@ from build_bikes import MB, M, V, beam, sweep, tube  # noqa: E402
 OUT = os.path.normpath(os.path.join(HERE, '..', '..', 'public', 'models', 'rider.glb'))
 
 UPPER, FORE, THIGH, SHIN = 0.29, 0.30, 0.43, 0.43
-SHOULDER = (0.175, 0.465, 0.0)
-NECK = (0.0, 0.56, 0.01)
+SHOULDER = (0.175, 0.465, 0.02)
+NECK = (0.0, 0.555, 0.03)
 
 
 def mats():
@@ -82,11 +82,13 @@ def ellipsoid(mb, c, w, h, d, m, segs=16, ref=None):
 
 def torso(coll, m):
     mb = MB('Torso', uv=True)
-    # (s, h, breedte, diepte): zitvlak → bil → heup → taille → ribben → borst →
-    # schouderlijn → trapezius → nekaanzet. Lichte S-lijn van de wervelkolom.
-    prof = [(-0.005, -0.105, 0.24, 0.15), (-0.035, -0.035, 0.335, 0.25), (-0.025, 0.06, 0.325, 0.225),
-            (-0.005, 0.17, 0.285, 0.2), (0.005, 0.29, 0.315, 0.225), (0.0, 0.39, 0.355, 0.24),
-            (-0.012, 0.47, 0.37, 0.2), (-0.006, 0.525, 0.25, 0.155), (0.008, 0.575, 0.13, 0.115)]
+    # (s, h, breedte, diepte): zitvlak → bil → heup → onderrug → middenrug →
+    # bovenrug → schouderlijn → trapezius → nekaanzet. Koershouding: de rug
+    # (achterkant = s - d/2) loopt bol door van bekken naar schouders — geen
+    # holle onderrug en geen uitstekende billen — met een platte buik.
+    prof = [(0.0, -0.105, 0.24, 0.15), (-0.01, -0.035, 0.33, 0.24), (-0.015, 0.06, 0.32, 0.23),
+            (-0.028, 0.17, 0.285, 0.205), (-0.036, 0.29, 0.31, 0.224), (-0.032, 0.39, 0.35, 0.236),
+            (-0.026, 0.47, 0.37, 0.196), (-0.006, 0.525, 0.25, 0.155), (0.016, 0.572, 0.13, 0.118)]
     hem = 0.30  # trui-zoom over het broekje
 
     def mat_at(u):
@@ -96,7 +98,7 @@ def torso(coll, m):
           segs=32, ex=2.15, per=6, ref=Vector((1, 0, 0)))
     # schouderkoppen (deltaspier) in mouwstof
     for sx in (-1, 1):
-        ellipsoid(mb, (sx * 0.172, -0.005, 0.455), 0.105, 0.115, 0.11, m['sleeve'], segs=16)
+        ellipsoid(mb, (sx * 0.172, 0.015, 0.455), 0.105, 0.115, 0.11, m['sleeve'], segs=16)
     return mb.to_object(coll)
 
 

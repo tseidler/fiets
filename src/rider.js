@@ -14,8 +14,8 @@ import { riderJerseyTexture, sleeveTexture } from './textures.js';
 
 // Maten: moeten gelijk zijn aan tools/bikes/build_rider.py.
 const UPPER = 0.29, FORE = 0.30, THIGH = 0.43, SHIN = 0.43;
-const SHOULDER = [0.175, 0.465, 0.0];
-const NECK = [0.0, 0.56, 0.01];
+const SHOULDER = [0.175, 0.465, 0.02];
+const NECK = [0.0, 0.555, 0.03];
 const HIP_X = 0.095;
 const HIP_ABOVE_SADDLE = 0.08; // heupgewricht boven het zadeloppervlak
 const HEAD_PITCH = 0.12; // absolute hoofdhoek: blik vooruit, iets omlaag
@@ -110,11 +110,13 @@ function shoulderAt(hip, theta, side) {
   );
 }
 
-// Romphoek (rad voorover vanaf verticaal) waarbij de armen mooi gebogen het
-// stuur halen; met elleboog-anker: bovenarm net lang genoeg tot de armsteun.
-function solveTorso(hip, hand, elbow) {
+// Romphoek (rad voorover vanaf verticaal) waarbij de armen gebogen het stuur
+// halen. reach = afstand schouder-hand als fractie van de armlengte: lager =
+// meer gebogen ellebogen en een plattere rug (koershouding op de racefiets),
+// hoger = rechterop (MTB). Met elleboog-anker: bovenarm tot de armsteun.
+function solveTorso(hip, hand, elbow, reach) {
   let best = 0.9, err = Infinity;
-  const target = elbow ? UPPER * 0.97 : (UPPER + FORE) * 0.86;
+  const target = elbow ? UPPER * 0.97 : (UPPER + FORE) * reach;
   const goal = elbow ?? hand;
   for (let t = 0.4; t <= 1.45; t += 0.01) {
     const e = Math.abs(shoulderAt(hip, t, 1).distanceTo(goal) - target);
@@ -136,7 +138,7 @@ export function buildRealRider(char, bike, anchors, number) {
   const handL = new THREE.Vector3(H[0], H[1], H[2]);
   const elbowL = E ? new THREE.Vector3(E[0], E[1], E[2]) : null;
 
-  const theta = solveTorso(hip, handL, elbowL);
+  const theta = solveTorso(hip, handL, elbowL, isMtb ? 0.8 : 0.72);
   const torso = new THREE.Group();
   torso.position.copy(hip);
   torso.rotation.x = theta;
