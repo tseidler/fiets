@@ -560,11 +560,13 @@ export class Race {
       this._look.set(this.terrain.curveAt(this.z + 3), 1.0 + hHere + airLift * 0.4, this.z + 3);
       lerpRate = 9; // strak meebewegen, anders drijft de renner uit beeld
     } else if (this.camMode === 3) {
-      // Zijkant dichtbij: ~2.4 m naast de renner op heuphoogte, gericht op het
-      // midden van renner + fiets. Nog strakker meebewegen dan de verre
-      // zijcamera, want op deze afstand valt elke achterstand meteen op.
-      this._camTarget.set(curveHere + 2.4, 1.1 + hHere + airLift * 0.8, this.z + 0.15);
-      this._look.set(this.terrain.curveAt(this.z + 0.3), 0.78 + hHere + airLift * 0.9, this.z + 0.3);
+      // Zijkant dichtbij, over de schouder: schuin achter de renner (links,
+      // iets boven schouderhoogte), kijkt langs hem de weg op. Renner + fiets
+      // staan groot rechts in beeld (boven de HUD), de weg vooruit links/midden.
+      // Strak meebewegen: op deze afstand valt elke achterstand meteen op.
+      const zc = this.z - 2.1, zl = this.z + 8;
+      this._camTarget.set(this.terrain.curveAt(zc) + 2.5, 1.85 + this.terrain.heightAt(zc) + airLift * 0.8, zc);
+      this._look.set(this.terrain.curveAt(zl) - 0.6, 0.4 + this.terrain.heightAt(zl) + airLift * 0.6, zl);
       lerpRate = 16;
     } else {
       // Veraf (origineel).
