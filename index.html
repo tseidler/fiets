@@ -46,14 +46,30 @@
       padding: 14px; width: 240px; cursor: pointer; transition: transform 0.12s, border-color 0.12s;
       text-align: left;
     }
-    #select-cards.bikes .card { width: 165px; padding: 10px; }
+    /* Fietskeuze: tien kaarten in één compacte rij onderaan (horizontaal
+       scrollbaar), zodat de fiets in de showroom erboven vrij in beeld staat. */
+    #select-cards.bikes {
+      flex-wrap: nowrap; justify-content: safe center; overflow-x: auto; overflow-y: hidden;
+      gap: 8px; padding: 12px 8px 6px; scrollbar-width: thin;
+    }
+    #select-cards.bikes .card { flex: 0 0 112px; width: 112px; padding: 8px; border-width: 2px; border-radius: 10px; }
+    #select-cards.bikes .card.selected { transform: translateY(-6px); }
+    #select-cards.bikes .card h3 { font-size: 14px; line-height: 1.1; margin: 6px 0 2px; }
+    #select-cards.bikes .card .card-title { font-size: 10.5px; margin-bottom: 4px; }
+    #select-cards.bikes .stat-label { font-size: 9.5px; letter-spacing: 0; }
+    #select-cards.bikes .dots i { width: 7px; height: 7px; margin-left: 2px; }
+    #select-cards.bikes .type-badge { font-size: 9px; padding: 1px 5px; bottom: 3px; right: 4px; }
     .card:hover { border-color: #7d8aa5; }
     .card.selected { border-color: #ffd600; transform: translateY(-8px) scale(1.03); box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 0 3px rgba(255,214,0,0.25); }
     .card h3 { font-family: 'Arial Black', sans-serif; font-style: italic; font-size: 21px; margin: 8px 0 2px; }
     .card .card-title { color: #ffd600; font-weight: 700; font-size: 13px; margin-bottom: 6px; }
     .card p { font-size: 12.5px; color: #b9c2d4; line-height: 1.35; margin-bottom: 8px; min-height: 50px; }
     .swatch { height: 54px; border-radius: 8px; position: relative; border: 2px solid rgba(255,255,255,0.18); }
-    #select-cards.bikes .swatch { height: 40px; }
+    #select-cards.bikes .swatch { height: 22px; }
+    /* Rennerkeuze: lagere kaarten zodat de wielen in de showroom zichtbaar blijven. */
+    #select-cards:not(.bikes):not(.stages) .swatch { height: 26px; }
+    #select-cards:not(.bikes):not(.stages) .card { padding: 11px 14px; }
+    #select-cards:not(.bikes):not(.stages) .card p { min-height: 0; }
     .swatch-yellow { background: #ffd600; }
     .swatch-green { background: #27b04b; }
     .swatch-polka { background-color: #fff; background-image: radial-gradient(#e02020 22%, transparent 24%); background-size: 16px 16px; }

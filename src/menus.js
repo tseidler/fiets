@@ -11,8 +11,10 @@ export class Showroom {
     this.scene.environment = envMap(renderer);
     this.scene.environmentIntensity = 0.5;
     this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
-    this.camera.position.set(2.7, 1.8, 3.6);
-    this.camera.lookAt(0, 0.85, 0);
+    // Kijkpunt onder het midden van de rig: renner + fiets staan in de
+    // bovenste helft van het beeld, vrij van de keuzekaarten onderaan.
+    this.camera.position.set(2.9, 1.65, 3.9);
+    this.camera.lookAt(0, 0.45, 0);
 
     this.scene.add(new THREE.HemisphereLight(0xdde6ff, 0x202430, 0.7));
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
