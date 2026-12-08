@@ -38,11 +38,11 @@ Open daarna http://localhost:5173 in Chrome.
 - Obstakels en moeilijkheid: `src/world.js` (`OB_DEFS` en de spawn-afstanden in `Obstacles.update`)
 - Renner: `public/models/rider.glb`, gegenereerd door `tools/bikes/build_rider.py` (`blender -b -P tools/bikes/build_rider.py`). `src/rider.js` zet de lichaamsdelen in de houding van de gekozen fiets (bekken op het zadel, handen op het stuur, voeten op de pedalen).
 - Decor langs de weg: vier GLB's in `public/models/decor/`, elk gebouwd door een Blender-script in `tools/decor/` (gedeelde bouwstenen in `tools/decor/lib.py`):
-  - `build_spectators.py` → `spectators.glb`: twintig toeschouwers (vlaggen, duivel, bananenpak, bolletjestrui, kinderen...) met losse armen die in het spel zwaaien.
+  - `build_spectators2.py` → `spectators.glb` + `spectators_lo.glb`: twintig realistische toeschouwers (vlaggen, duivel, bananenpak, bolletjestrui, kinderen...) met losse armen die in het spel zwaaien; de lichte versie vult de dichte publiekshaag.
   - `build_trees.py` → `vegetation.glb`: realistische bomen met bladkaarten (platanen, populieren, cipressen, sparren, eiken, linde, berk, olijfboom), struiken, lavendel, bloemen en bosrand-impostors voor de heuvels.
   - `build_landscape.py` → `landscape.glb`: bergmassieven (Alpen, kalksteen, Pyreneeën) en beboste heuvels voor de verte.
   - `build_props.py` → `props.glb`: strobalen, boomstam, pionnen, wegafzetting, dranghekken, balises, km-stenen, vangrail, hekken, stenen muren, ronde balen en een vlaggenmast.
-  - `build_buildings.py` → `buildings.glb`: tien gebouwen (vakwerkhuizen, kerk, mairie, hoekpand met café, stadsmuur, chalet, mas, weerstation).
+  - `build_buildings.py` (+ `texlib.py` voor de PBR-texturen) → `buildings.glb`: tien gebouwen (vakwerkhuizen, kerk, mairie, hoekpand met café, stadsmuur, chalet, mas, weerstation).
   - `build_vehicles.py` → `vehicles.glb`: campers, retrobus, caravan, stationwagen met fietsen, frietkraam en een tentkamp.
 
   Opnieuw bouwen: `blender -b -P tools/decor/build_<naam>.py` (voeg `-- --render` toe voor previews). `src/envModels.js` laadt ze; `src/world.js` kiest per plek wat er komt (naaldbomen op de cols, platanen in de allées, het dorp bij publiekszones).
