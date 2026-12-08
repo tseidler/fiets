@@ -63,6 +63,9 @@ NECK = (0.0, 0.53, 0.0)
 NECK_LIFT = 0.006  # het hoofd is gebouwd rond het oude, hogere nekgewricht en schuift zoveel omhoog
 JERSEY_H0, JERSEY_H = -0.105, 0.70  # v-bereik van de trui-UV
 COLLAR_TILT = 0.95  # helling van de kraag naar achteren (rad)
+# raglannaad van het schouderstuk: vlak door (|x|, h) = YOKE met normaal YOKE_N (naar buiten/boven)
+YOKE = (0.1, 0.48)
+YOKE_N = (0.873, 0.488)
 X = Vector((1, 0, 0))
 Y = Vector((0, 1, 0))
 
@@ -490,21 +493,62 @@ def torso(coll, m):
     jb, caps = shell(torso_body, grow=0.002, voxel=0.0035, n=6200, smooth=36,
                      clips=[(hem_co, hem_no, True)])
 
-    def shoulder_warp(u, co):
-        """Over de schouder ligt de stof bijna horizontaal: een zuiver
-        cilindrische afbeelding rekt het patroon daar uit. Daarom loopt v
-        naar buiten toe door alsof je langs de mouw afdaalt, en wordt u rond
-        de zijnaad (u = 0 / 0.5) opgerekt met de grotere straal — bolletjes
-        blijven rond en even groot als op de romp."""
-        ax, h = abs(co.x), co.z
-        x0 = 0.12
-        w = sstep(0.33, 0.40, h) * sstep(x0 - 0.02, x0 + 0.04, ax)
-        r = math.hypot(co.x, co.y - 0.02)
-        u0 = round(u * 2) / 2
-        u = u0 + (u - u0) * (1 + w * (max(r, 0.143) / 0.143 - 1))
-        return (u, jv(h - w * max(0.0, ax - x0)))
-    juv = uv_cyl(jv, cs=-0.02, seam='left', warp=shoulder_warp)
-    p.add(jb, m['jersey'], uv=juv, caps=caps, cap_mat=m['bib'])
+    cyl = uv_cyl(jv, cs=-0.02, seam='left')
+
+    def juv(b, uvl, mir):
+        """Romp cilindrisch; het schouderstuk (raglan: van de kraag schuin
+        naar de oksel, voor en achter) krijgt mouwstof en een eigen, door
+        Blender uitgevouwen UV-eiland per schouder. Dat eiland wordt op ware
+        grootte geschaald in de eenheden van de mouwtextuur (u = 0.30 m,
+        v = 0.20 m; de textuur herhaalt), zodat het patroon er niet rekt."""
+        for sx in (-1, 1):
+            geom = b.verts[:] + b.edges[:] + b.faces[:]
+            bmesh.ops.bisect_plane(b, geom=geom, dist=1e-6, plane_co=Vector((sx * YOKE[0], 0, YOKE[1])),
+                                   plane_no=Vector((sx * YOKE_N[0], 0, YOKE_N[1])))
+        cyl(b, uvl, mir)
+
+        def in_yoke(c):
+            return c.z > 0.385 and (abs(c.x) - YOKE[0]) * YOKE_N[0] + (c.z - YOKE[1]) * YOKE_N[1] > 0
+        for f in b.faces:
+            f.select_set(False)
+        yoke = [f for f in b.faces if f.material_index == 0 and in_yoke(f.calc_center_median())]
+        for f in yoke:
+            f.material_index = 1
+            f.select_set(True)
+        for e in b.edges:
+            e.seam = len({lf.material_index == 1 for lf in e.link_faces}) > 1
+        me = bpy.data.meshes.new('unwrap')
+        b.to_mesh(me)
+        o = bpy.data.objects.new('unwrap', me)
+        bpy.context.scene.collection.objects.link(o)
+        for ob in bpy.context.view_layer.objects:
+            ob.select_set(False)
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=0.05)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        uvd = me.uv_layers[0].data
+        i = 0
+        for f in b.faces:
+            for lp in f.loops:
+                if f.material_index == 1:
+                    lp[uvl].uv = uvd[i].uv
+                i += 1
+        bpy.data.objects.remove(o)
+        bpy.data.meshes.remove(me)
+        for sx in (-1, 1):  # per schouder: UV-oppervlak gelijk aan het echte oppervlak
+            isl = [f for f in yoke if f.is_valid and f.calc_center_median().x * sx > 0]
+            a3 = sum(f.calc_area() for f in isl)
+            a2 = 0.0
+            for f in isl:
+                q = [lp[uvl].uv for lp in f.loops]
+                a2 += abs(sum(q[k].x * q[(k + 1) % len(q)].y - q[(k + 1) % len(q)].x * q[k].y for k in range(len(q)))) / 2
+            k = math.sqrt(a3 / max(a2, 1e-9))
+            for f in isl:
+                for lp in f.loops:
+                    lp[uvl].uv = (lp[uvl].uv.x * k / 0.30, lp[uvl].uv.y * k / 0.20)
+    p.add(jb, [m['jersey'], m['sleeve']], uv=juv, caps=caps, cap_mat=m['bib'])
     tree = BVHTree.FromBMesh(jb)
     bb_, _ = shell(lambda t: torso_body(t, False), voxel=0.004, n=1500, smooth=10, clips=[((0, 0, 0.06), (0, 0, -1), False)])
     p.add(bb_, m['bib'], uv=uv_cyl(lambda h: h * 4))

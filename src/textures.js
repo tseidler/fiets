@@ -198,7 +198,8 @@ export function riderJerseyTexture(kind) {
   return t;
 }
 
-// Mouwstof (schouderkop + bovenarm): truikleur, bolletjes bij de bergtrui.
+// Mouwstof (raglan-schouderstuk + bovenarm; 1 UV-eenheid = 0.30 m × 0.20 m):
+// truikleur, bolletjes bij de bergtrui.
 export function sleeveTexture(kind) {
   const t = makeTex(`rsleeve2:${kind}`, 256, 256, (g) => {
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
@@ -215,6 +216,8 @@ export function sleeveTexture(kind) {
       }
     }
   });
+  // het schouderstuk van de trui gebruikt deze textuur herhalend (UV's op ware grootte)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.flipY = false;
   return t;
 }
