@@ -114,6 +114,8 @@ function addWind(mat) {
 // te zien zijn in plaats van op te lossen in de gewone nevel.
 export const farHaze = { value: 0.00032 };
 function addFarHaze(mat) {
+  if (mat.userData.farHaze) return; // gedeeld materiaal: één keer patchen
+  mat.userData.farHaze = true;
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);

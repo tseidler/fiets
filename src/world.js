@@ -922,12 +922,14 @@ export class World {
     const hills = decorTemplates('landscape', (t) => /^H\d/.test(t.name));
     if (massifs.length) {
       this.mountains = null;
-      const placeFar = (min, max, sink) => (obj, z) => {
+      const placeFar = (min, max, sink, smin, smax) => (obj, z) => {
         const side = rand(0, 1) < 0.5 ? -1 : 1;
         const zf = z + rand(-200, 200);
         const box = obj.userData.model.userData.box;
+        const sc = rand(smin, smax);
+        obj.scale.setScalar(sc);
         // voorkant (box.max.x) op min..max m van de wegas
-        const d = rand(min, max) + box.max.x;
+        const d = rand(min, max) + box.max.x * sc;
         obj.position.set(side * d + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - sink, zf);
         obj.rotation.y = (side > 0 ? Math.PI : 0) + rand(-0.35, 0.35);
       };
@@ -937,9 +939,9 @@ export class World {
         g.add(g.userData.model);
         return g;
       };
-      this.massifs = new Scroller(scene, 10, 1300, mkFar(massifs, 0), placeFar(1400, 4200, 25), -2000);
+      this.massifs = new Scroller(scene, 10, 1300, mkFar(massifs, 0), placeFar(1400, 4000, 25, 0.9, 1.5), -2000);
       this.foothills = hills.length
-        ? new Scroller(scene, 8, 700, mkFar(hills, 1), placeFar(380, 1200, 15), -1500)
+        ? new Scroller(scene, 8, 700, mkFar(hills, 1), placeFar(420, 1400, 12, 0.8, 1.5), -1500)
         : null;
     } else {
       this.buildMountains();

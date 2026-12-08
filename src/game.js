@@ -54,7 +54,7 @@ export class Race {
     this.jumpMod = Math.min(1.45, bike.jump * char.mods.jump);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 9000);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 12000);
 
     // Seed + gescheiden RNG-streams: 0=ambiance, 1=decor, 2=course, 3=terrein.
     // runCounter-xor voorkomt identieke seeds bij snelle herstart; ?seed= geeft
@@ -103,7 +103,7 @@ export class Race {
     // (lineair, HDR — wordt samen met de lucht getonemapt).
     this.scene.background = null;
     this.scene.fog = new THREE.FogExp2(this.skyFx.horizon, amb.haze);
-    farHaze.value = amb.haze * 0.38; // verre bergen: dunnere luchtperspectief-nevel
+    farHaze.value = amb.haze * 0.09; // verre bergen: dunnere luchtperspectief-nevel
     this.post = new PostFX(renderer, this.scene, this.camera, this.skyFx.grade);
     this.world.grass.setVisible(this.post.quality === 'hoog');
     this.rig = buildRig(char, bike);
