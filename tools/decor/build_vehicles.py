@@ -30,6 +30,9 @@ import tempfile
 import bpy
 from mathutils import Matrix, Vector
 
+from texlib import export_glb as export_tex  # noqa: E402
+from texlib_veh import VMB, S, ensure_textures, to_object_veh  # noqa: E402
+
 OUT_PATH = os.path.join(OUT_DIR, 'vehicles.glb')
 
 # ------------------------------------------------------------------ kleuren
@@ -275,13 +278,17 @@ def decal(mb, pts, nrm, c, k='mat'):
     oface(mb, [mb.v(p) for p in pts], nrm, c, k)
 
 
-def side_window(mb, side, W, y0, y1, z0, z1, rr=0.05, frame=RUBBER, glass=GLAS, fw=0.035, poly=None):
-    """Raam met donkere rand op een zijwand; poly = afwijkende glasvorm."""
+def side_window(mb, side, W, y0, y1, z0, z1, rr=0.05, frame=RUBBER, glass=GLAS, fw=0.035, poly=None, q=None):
+    """Raam met rubber (of aluminium) rand op een zijwand; poly = afwijkende
+    glasvorm, q = kwadrant van de glastextuur (gordijnen; standaard die van
+    het voertuig)."""
     if poly is None:
         poly = rrect(y0, y1, z0, z1, rr)
     fr = inset(poly, -fw)
-    side_panel(mb, side, fr, W, -0.004, 0.014, frame, 'satin')
-    side_panel(mb, side, poly, W, 0.0, 0.022, glass, 'glass')
+    with S(mb, 'rubber' if frame == RUBBER else 'alu'):
+        side_panel(mb, side, fr, W, -0.004, 0.014, frame, 'satin')
+    with S(mb, 'glas', q=q or mb.glass_q):
+        side_panel(mb, side, poly, W, 0.0, 0.022, glass, 'glass')
 
 
 def prof_strip(mb, P, pred, off, th, x0, x1, c, k='mat'):
@@ -410,8 +417,9 @@ def dbg(mb, label):
 
 
 def finish(mb, coll):
-    """MB → object; alles glad gearceerd met scherpe randen boven 40°."""
-    o = mb.to_object(coll)
+    """VMB → object met PBR-materialen; alles glad gearceerd met scherpe
+    randen boven 40°."""
+    o = to_object_veh(mb, coll)
     me = o.data
     for p in me.polygons:
         p.use_smooth = True
@@ -437,11 +445,17 @@ def wheel(mb, x, y, R, w, side, tyre=BAND, rim=CHROOM, rim_k='metal', cap=None, 
     mb.at((x, y, R), ry=90 if side > 0 else -90)
     h = w / 2
     rr = R * rim_r
-    lathe(mb, [(0.0, -h), (R - 0.045, -h), (R, -h + 0.05), (R, h - 0.05), (R - 0.045, h), (rr, h)],
-          tyre, 'mat', segs, close=False)
-    lathe(mb, [(rr * 1.02, h - 0.01), (rr * 0.8, h + 0.03), (0.0, h + 0.05)], rim, rim_k, segs, close=True)
+    c = mb.xf @ Vector((0, 0, 0))
+    if c.z < 0.5:   # alleen wielen op de grond geven vuil rond de wielkast
+        mb.wheels.append((c.x, c.y, c.z))
+    with S(mb, 'band', wheel=(mb.xf.inverted(), R, h, rr)):
+        lathe(mb, [(0.0, -h), (R - 0.045, -h), (R, -h + 0.05), (R, h - 0.05), (R - 0.045, h), (rr, h)],
+              tyre, 'mat', segs, close=False)
+    with S(mb, 'lak' if rim_k == 'gloss' else 'alu'):   # velgen: geen roest
+        lathe(mb, [(rr * 1.02, h - 0.01), (rr * 0.8, h + 0.03), (0.0, h + 0.05)], rim, rim_k, segs, close=True)
     if cap is not None:  # gekleurde naafdop
-        lathe(mb, [(rr * 0.3, h + 0.04), (rr * 0.28, h + 0.07), (0.0, h + 0.075)], cap, 'gloss', 8, close=True)
+        with S(mb, 'chroom' if cap == CHROOM else 'lak'):
+            lathe(mb, [(rr * 0.3, h + 0.04), (rr * 0.28, h + 0.07), (0.0, h + 0.075)], cap, 'gloss', 8, close=True)
     mb.pop()
 
 
@@ -468,7 +482,11 @@ def flag(mb, top, L, H, cell, nu=8, nv=2, dir=-1, amp=0.07, t=0.014, marks=(), d
     marks = figuren die op beide zijden iets voor het doek liggen:
       ('disc', u, v, r, kleur)  ('band', u0, v0, u1, v1, breedte, kleur, lift)
       ('poly', [(u, v), ...], kleur)"""
-    T = Vector(top)
+    with S(mb, 'vlagstof'):
+        _flag(mb, Vector(top), L, H, cell, nu, nv, dir, amp, t, marks, droop, phase)
+
+
+def _flag(mb, T, L, H, cell, nu, nv, dir, amp, t, marks, droop, phase):
     n = Vector((1, 0, 0))
     al = Vector((0, dir, 0))
 
@@ -599,6 +617,7 @@ def jersey(mb, top, design, s=0.85, roll=0.0):
     def m(p, dx=0.0):
         y, z = p[0] * s, p[1] * s
         return T + Vector((dx, y * cr - z * sr, y * sr + z * cr))
+    mb.ctx.append(dict(surf='vlagstof'))
     prism3(mb, [m(p) for p in JERSEY_TRUNK], 0.022, body, 'mat', nrm=(1, 0, 0), sides=False)
     for sg in (1, -1):
         prism3(mb, [m((sg * y, z)) for y, z in JERSEY_SLEEVE], 0.014, sleeve, 'mat', nrm=(1, 0, 0), sides=False)
@@ -613,6 +632,7 @@ def jersey(mb, top, design, s=0.85, roll=0.0):
                        for a in range(6)], X, dots)
     decal(mb, [m(p, 0.017) for p in ((-0.06, 0.0), (0.0, -0.045), (0.06, 0.0), (0.0, -0.07))], X,
           shade(body, 0.6) if body != 0xf6f6f2 else 0x1b1b1d)
+    mb.ctx.pop()
 
 
 def jersey_line(mb, p0, p1, sag, designs, s=0.85, seed=1):
@@ -647,7 +667,8 @@ def pennant_line(mb, p0, p1, sag, cols, size=(0.24, 0.32), gap=0.36):
             return P0 + (P1 - P0) * t - Vector((0, 0, sag * 4 * t * (1 - t) + 0.005))
         a, b = at(t0), at(t1)
         c = (a + b) / 2 - Vector((0, 0, size[1]))
-        prism3(mb, [a, b, c], 0.01, cols[i % len(cols)], 'mat', nrm=nrm)
+        with S(mb, 'vlagstof'):
+            prism3(mb, [a, b, c], 0.01, cols[i % len(cols)], 'mat', nrm=nrm)
 
 
 def chair(mb, x, y, rz=0.0, fabric=0x2a5ea8, frame=0x2b2b2e):
@@ -657,10 +678,14 @@ def chair(mb, x, y, rz=0.0, fabric=0x2a5ea8, frame=0x2b2b2e):
         cyl(mb, (0.25, sy * 0.25, 0), (0.2, sy * 0.25, 0.63), 0.012, None, frame, 'satin', segs=5)
         cyl(mb, (-0.25, sy * 0.25, 0), (-0.3, sy * 0.25, 0.96), 0.012, None, frame, 'satin', segs=5)
         cyl(mb, (0.25, sy * 0.25, 0.02), (-0.25, sy * 0.25, 0.02), 0.01, None, frame, 'satin', segs=4)
-        box(mb, (-0.22, sy * 0.25 - 0.03, 0.62), (0.26, sy * 0.25 + 0.03, 0.65), fabric, 'mat')
+        with S(mb, 'stoelstof'):
+            box(mb, (-0.22, sy * 0.25 - 0.03, 0.62), (0.26, sy * 0.25 + 0.03, 0.65), fabric, 'mat')
     # zitting (iets doorhangend) en rugleuning
-    prism3(mb, [(0.23, -0.23, 0.45), (0.23, 0.23, 0.45), (-0.22, 0.23, 0.41), (-0.22, -0.23, 0.41)], 0.03, fabric)
-    prism3(mb, [(-0.22, -0.24, 0.43), (-0.22, 0.24, 0.43), (-0.3, 0.24, 0.94), (-0.3, -0.24, 0.94)], 0.03, fabric)
+    with S(mb, 'stoelstof'):
+        prism3(mb, [(0.23, -0.23, 0.45), (0.23, 0.23, 0.45), (-0.22, 0.23, 0.41), (-0.22, -0.23, 0.41)], 0.03,
+               fabric)
+        prism3(mb, [(-0.22, -0.24, 0.43), (-0.22, 0.24, 0.43), (-0.3, 0.24, 0.94), (-0.3, -0.24, 0.94)], 0.03,
+               fabric)
     mb.pop()
 
 
@@ -702,9 +727,10 @@ def awning(mb, x0, y0, y1, z0, depth, drop, cols, strip=0.3, valance=0.16, case=
     poly = [(x0, z0), (xa, za), (xa, za - 0.02), (x0, z0 - 0.02)]
     for i in range(n):
         c = cols[i % len(cols)]
-        extrude(mb, poly, y0 + i * dy, y0 + (i + 1) * dy, c, 'mat', axis='y')
-        extrude(mb, [(xa, za), (xa + 0.02, za), (xa + 0.02, za - valance), (xa, za - valance)],
-                y0 + i * dy, y0 + (i + 1) * dy, c, 'mat', axis='y')
+        with S(mb, 'doek'):
+            extrude(mb, poly, y0 + i * dy, y0 + (i + 1) * dy, c, 'mat', axis='y')
+            extrude(mb, [(xa, za), (xa + 0.02, za), (xa + 0.02, za - valance), (xa, za - valance)],
+                    y0 + i * dy, y0 + (i + 1) * dy, c, 'mat', axis='y')
     cyl(mb, (x0 + 0.02, y0 - 0.05, z0 + 0.02), (x0 + 0.02, y1 + 0.05, z0 + 0.02), 0.075, None, case, 'satin',
         segs=8, ry=0.06)
     cyl(mb, (xa + 0.03, y0, za - 0.03), (xa + 0.03, y1, za - 0.03), 0.025, None, pole_c, 'satin', segs=6)
@@ -757,8 +783,10 @@ def bike(mb, frame_c=0xc8202a, accent=0xf6f6f2, metal=0xc0c4c8):
     (de uiteinden zitten in andere buizen) om driehoeken te sparen."""
     R = 0.34
     nc = (False, False)
+    old_paint, mb.paint = mb.paint, 'lak'
     for yw in (-0.5, 0.5):
-        torus(mb, (0, yw, R), (1, 0, 0), R - 0.016, 0.016, BAND, 'mat', 12, 3)
+        with S(mb, 'rubber'):
+            torus(mb, (0, yw, R), (1, 0, 0), R - 0.016, 0.016, BAND, 'mat', 12, 3)
         torus(mb, (0, yw, R), (1, 0, 0), R - 0.045, 0.011, metal, 'metal', 12, 3)
         cyl(mb, (-0.045, yw, R), (0.045, yw, R), 0.02, None, metal, 'metal', segs=5)
         for a in (30, 150):   # spaken-suggestie
@@ -786,6 +814,7 @@ def bike(mb, frame_c=0xc8202a, accent=0xf6f6f2, metal=0xc0c4c8):
         tube(mb, [(sx * 0.2, 0.45, 0.87), (sx * 0.2, 0.54, 0.82), (sx * 0.2, 0.48, 0.745)],
              0.012, accent, 'satin', segs=4, caps=nc)
     cyl(mb, (0.06, BB[0], BB[1]), (0.075, BB[0], BB[1]), 0.1, None, metal, 'metal', segs=8)
+    mb.paint = old_paint
 
 
 def flagpole_with(mb, x, y, h, flags):
@@ -798,7 +827,7 @@ def flagpole_with(mb, x, y, h, flags):
 # ================================================================== V01 camper
 def build_camper(coll):
     """Moderne witte halfintegraal-camper (7 m) met fanaankleding."""
-    mb = MB('V01_camper')
+    mb = VMB('V01_camper', glass_q=(0, 1))
     W, r = 2.3, 0.2
     R, zw, zb = 0.37, 0.37, 0.42
     yf, yr = 2.5, -0.95
@@ -877,7 +906,7 @@ def build_camper(coll):
         for z in (1.4, 1.7, 2.0):
             cw.append((yspan(flat, z)[1] - 0.1, z))
         cw.append((1.95, 2.0))
-        side_window(mb, s, W, 0, 0, 0, 0, poly=fillet(dedupe(cw), 0.05, 2))
+        side_window(mb, s, W, 0, 0, 0, 0, poly=fillet(dedupe(cw), 0.05, 2), q=(0, 0))
         # cabinedeur-naad
         side_panel(mb, s, [(1.85, 0.7), (1.88, 0.7), (1.88, 2.05), (1.85, 2.05)], W, 0.0, 0.016, 0x8a8e93)
         if s > 0:
@@ -940,7 +969,7 @@ def build_camper(coll):
 # ================================================================== V02 retrobus
 def build_retrobus(coll):
     """Oranje jaren-70 busje (4,5 m) met opgeklapt hefdak."""
-    mb = MB('V02_retrobus')
+    mb = VMB('V02_retrobus', paint='lak_oud', glass_q=(1, 0))
     W, r = 1.78, 0.24
     R, zw, zb = 0.33, 0.33, 0.37
     yf, yr, Ra = 1.5, -0.95, 0.4
@@ -991,7 +1020,7 @@ def build_retrobus(coll):
     # zijkanten
     for s in (-1, 1):
         cw = [(1.45, 1.22)] + [(yspan(flat, z)[1] - 0.06, z) for z in (1.22, 1.45, 1.65)] + [(1.45, 1.65)]
-        side_window(mb, s, W, 0, 0, 0, 0, poly=fillet(dedupe(cw), 0.04, 2), fw=0.03)
+        side_window(mb, s, W, 0, 0, 0, 0, poly=fillet(dedupe(cw), 0.04, 2), fw=0.03, q=(0, 0))
         side_panel(mb, s, rrect(1.36, 1.39, 0.55, 1.7, 0.0), W, 0.0, 0.016, 0x8a5a2a)
         for y0, y1 in ((-1.95, -1.2), (-1.05, -0.2), (0.0, 0.85) if s > 0 else (-0.05, 1.2)):
             side_window(mb, s, W, y0, y1, 1.22, 1.62, 0.07, fw=0.03)
@@ -1014,7 +1043,8 @@ def build_retrobus(coll):
     yh, yt, lift = 1.3, -2.0, 0.88
     cbox(mb, (0, (yh + yt) / 2, ztop + 0.02), (1.62, yh - yt + 0.12, 0.05), WIT, 'satin')
     canvas = [(yh, ztop), (yt, ztop), (yt, ztop + lift)]
-    extrude(mb, canvas, -0.72, 0.72, 0xe8862a, 'mat', axis='x')
+    with S(mb, 'doek'):
+        extrude(mb, canvas, -0.72, 0.72, 0xe8862a, 'mat', axis='x')
     for s in (-1, 1):
         # crème raampanelen in het canvas (binnen de driehoek)
         side_panel(mb, s, [(-1.7, 2.08), (-0.9, 2.08), (-0.9, 2.47), (-1.7, 2.69)], 1.44, 0.0, 0.012, CREME, 'mat')
@@ -1061,7 +1091,7 @@ def build_retrobus(coll):
 # ================================================================== V03 caravan
 def build_caravan(coll):
     """Retro eitjescaravan (4 m incl. dissel), crème met oranje bies."""
-    mb = MB('V03_caravan')
+    mb = VMB('V03_caravan', glass_q=(1, 0))
     W, r = 1.95, 0.34
     R, zw, zb = 0.29, 0.29, 0.38
     ya, Ra = -0.45, 0.36
@@ -1100,15 +1130,15 @@ def build_caravan(coll):
     cbox(mb, (0.0, -0.4, 2.29), (0.36, 0.36, 0.04), 0x8a96a0, 'glass')
     for s in (-1, 1):
         if s > 0:
-            side_window(mb, s, W, -1.6, -0.95, 1.22, 1.68, 0.08, frame=FR, glass=CUR, fw=0.03)
+            side_window(mb, s, W, -1.6, -0.95, 1.22, 1.68, 0.08, frame=FR, glass=GLAS, fw=0.03)
             # deur met raampje en greep
             side_panel(mb, s, rrect(0.0, 0.62, 0.45, 1.92, 0.12), W, -0.002, 0.012, 0xe9dcbc, 'gloss')
-            side_window(mb, s, W, 0.12, 0.5, 1.35, 1.72, 0.06, frame=FR, glass=CUR, fw=0.025)
+            side_window(mb, s, W, 0.12, 0.5, 1.35, 1.72, 0.06, frame=FR, glass=GLAS, fw=0.025)
             side_panel(mb, s, rrect(0.5, 0.58, 1.1, 1.14, 0.0), W, 0.0, 0.035, CHROOM, 'gloss')
             cbox(mb, (W / 2 + 0.16, 0.31, 0.3), (0.3, 0.5, 0.05), 0x8a8e93, 'satin')
         else:
-            side_window(mb, s, W, -1.55, -0.95, 1.22, 1.68, 0.08, frame=FR, glass=CUR, fw=0.03)
-            side_window(mb, s, W, 0.05, 0.6, 1.22, 1.68, 0.08, frame=FR, glass=CUR, fw=0.03)
+            side_window(mb, s, W, -1.55, -0.95, 1.22, 1.68, 0.08, frame=FR, glass=GLAS, fw=0.03)
+            side_window(mb, s, W, 0.05, 0.6, 1.22, 1.68, 0.08, frame=FR, glass=GLAS, fw=0.03)
     wheels(mb, W, (ya,), R, 0.17, inset_x=0.14, rim=0xe8e2d0, rim_k='gloss', cap=CHROOM)
     # dissel met koppeling, neuswiel en gasflessenkist
     yfb = yspan(P, 0.45)[1]
@@ -1143,7 +1173,7 @@ def build_caravan(coll):
 # ================================================================== V04 stationwagen
 def build_stationwagen(coll):
     """Oranje jaren-70 stationwagen (4,8 m) met drie koersfietsen op het dak."""
-    mb = MB('V04_stationwagen')
+    mb = VMB('V04_stationwagen', paint='lak_oud')
     W, r = 1.74, 0.09
     R, zw, zb = 0.31, 0.31, 0.3
     yf, yr, Ra = 1.42, -1.23, 0.37
@@ -1233,7 +1263,7 @@ def build_stationwagen(coll):
 # ================================================================== V05 frietkraam
 def build_frietkraam(coll):
     """Frietwagen met loket aan +X, opgeklapte klep en reuzenfriet op het dak."""
-    mb = MB('V05_frietkraam')
+    mb = VMB('V05_frietkraam')
     W, r = 2.15, 0.14
     R, zw, zb = 0.36, 0.36, 0.42
     yf, yr, Ra = 1.75, -1.5, 0.44
@@ -1267,7 +1297,7 @@ def build_frietkraam(coll):
         box(mb, (s * 0.85 - 0.08, -2.64, 0.7), (s * 0.85 + 0.08, -2.58, 0.95), 0xc0262c, 'gloss')
         side_panel(mb, s, [(1.62, 0.7), (1.65, 0.7), (1.65, 2.2), (1.62, 2.2)], W, 0.0, 0.014, 0x8a2a1a)
         cw = [(1.7, 1.55)] + [(yspan(flat, z)[1] - 0.08, z) for z in (1.55, 2.1)] + [(1.7, 2.1)]
-        side_window(mb, s, W, 0, 0, 0, 0, poly=fillet(dedupe(cw), 0.04, 2))
+        side_window(mb, s, W, 0, 0, 0, 0, poly=fillet(dedupe(cw), 0.04, 2), q=(0, 0))
         tube(mb, [(s * (W / 2 - 0.02), 2.0, 2.0), (s * (W / 2 + 0.18), 2.25, 2.0)], 0.015, ZWART, 'satin', segs=5)
         cbox(mb, (s * (W / 2 + 0.2), 2.27, 1.85), (0.06, 0.12, 0.26), ZWART, 'satin')
     side_panel(mb, -1, rrect(-2.4, 1.3, 2.05, 2.45, 0.08), W, 0.0, 0.012, 0xd42a1e, 'gloss')   # band links
@@ -1350,7 +1380,7 @@ def build_frietkraam(coll):
 # ================================================================== V06 tentkamp
 def build_tentkamp(coll):
     """Fankamp zonder voertuig: koepeltent, gele partytent, bbq, vlaggenmast."""
-    mb = MB('V06_tentkamp')
+    mb = VMB('V06_tentkamp')
     # koepeltent (achteraan, −X), deur naar de weg
     tx, ty = -1.0, -1.5
 
@@ -1418,12 +1448,78 @@ VIEWS = {   # camera (positie, doel, brandpuntsafstand)
     'back': ((-8.0, -9.0, 4.5), (0.0, 0.0, 1.3), 30),
     'side': ((14.0, 0.0, 2.0), (1.2, 0.0, 1.6), 30),
     'front': ((3.0, 11.0, 2.0), (0.5, 0.0, 1.4), 30),
+    'wheel': ((4.2, 3.4, 0.9), (1.0, 0.6, 0.6), 35),
 }
 
 
 def extents(o):
     vs = [o.matrix_world @ v.co for v in o.data.vertices]
     return [(min(v[i] for v in vs), max(v[i] for v in vs)) for i in range(3)]
+
+
+SUN_EL, SUN_AZ = 35.0, 40.0   # graden; azimut vanaf +X richting +Y
+
+
+def setup_scene():
+    """Fysieke lucht (Nishita) zodat lak, chroom en glas iets te spiegelen hebben."""
+    sc = bpy.context.scene
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new('World')
+    w = sc.world
+    w.use_nodes = True
+    nt = w.node_tree
+    for nd in list(nt.nodes):
+        if nd.type != 'OUTPUT_WORLD':
+            nt.nodes.remove(nd)
+    out = next(nd for nd in nt.nodes if nd.type == 'OUTPUT_WORLD')
+    bg = nt.nodes.new('ShaderNodeBackground')
+    sky = nt.nodes.new('ShaderNodeTexSky')
+    try:
+        sky.sky_type = 'MULTIPLE_SCATTERING'
+    except TypeError:
+        sky.sky_type = 'NISHITA'
+    sky.sun_elevation = math.radians(SUN_EL)
+    sky.sun_rotation = math.radians(90 - SUN_AZ)
+    sky.sun_disc = False
+    nt.links.new(sky.outputs['Color'], bg.inputs['Color'])
+    bg.inputs['Strength'].default_value = 0.06
+    nt.links.new(bg.outputs['Background'], out.inputs['Surface'])
+    lt = bpy.data.objects.get('PrevSun')
+    if lt is None:
+        lt = bpy.data.objects.new('PrevSun', bpy.data.lights.new('PrevSun', 'SUN'))
+        sc.collection.objects.link(lt)
+    lt.data.energy = 5.0
+    lt.data.angle = math.radians(1.5)
+    el, az = math.radians(SUN_EL), math.radians(SUN_AZ)
+    sdir = Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)))
+    lt.rotation_euler = (-sdir).to_track_quat('-Z', 'Y').to_euler()
+    sc.render.engine = 'BLENDER_EEVEE'
+    sc.eevee.taa_render_samples = 48
+    for attr in ('use_raytracing', 'use_shadows'):
+        if hasattr(sc.eevee, attr):
+            setattr(sc.eevee, attr, True)
+    try:
+        sc.view_settings.view_transform = 'AgX'
+    except TypeError:
+        sc.view_settings.view_transform = 'Filmic'
+    sc.render.image_settings.file_format = 'PNG'
+
+
+def shot(path, loc, target, lens, res=(1100, 700)):
+    sc = bpy.context.scene
+    cam = bpy.data.objects.get('PrevCam')
+    if cam is None:
+        cam = bpy.data.objects.new('PrevCam', bpy.data.cameras.new('PrevCam'))
+        sc.collection.objects.link(cam)
+    cam.data.lens = lens
+    cam.data.clip_end = 1000
+    L, T = Vector(loc), Vector(target)
+    cam.location = L
+    cam.rotation_euler = (T - L).to_track_quat('-Z', 'Y').to_euler()
+    sc.camera = cam
+    sc.render.resolution_x, sc.render.resolution_y = res
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
 
 
 def preview_ground(coll):
@@ -1460,6 +1556,7 @@ def parse_args():
 def main():
     opts = parse_args()
     coll = reset()
+    ensure_textures(force='--retex' in sys.argv)
     roots = []
     for name, fn in BUILDERS:
         if opts['only'] and not any(name.startswith(o) for o in opts['only']):
@@ -1476,20 +1573,20 @@ def main():
               f'{t:5d} tris  {len(o.data.vertices)} verts')
     print(f'totaal {total} tris')
     if opts['export']:
-        size = export_glb(roots, OUT_PATH)
+        size = export_tex(roots, OUT_PATH)
         print(f'GLB: {OUT_PATH} ({size / 1024:.0f} kB)')
     if opts['render']:
         os.makedirs(opts['render'], exist_ok=True)
         for m in bpy.data.materials:   # omgeklapte normalen worden in de preview zichtbaar als gaten
             m.use_backface_culling = True
+        setup_scene()
         preview_ground(coll)
         for o in roots:
             for p in roots:
                 p.hide_render = p is not o
             for v in opts['views']:
                 loc, tgt, lens = VIEWS[v]
-                render(os.path.join(opts['render'], f'{o.name}_{v}.png'), loc=loc, target=tgt, lens=lens,
-                       res=(1100, 700))
+                shot(os.path.join(opts['render'], f'{o.name}_{v}.png'), loc, tgt, lens)
 
 
 main()
