@@ -1,0 +1,197 @@
+// Realistische beeldopbouw voor de race: fysische lucht (Preetham-sky) die
+// tegelijk de omgevingsbelichting (IBL) en de mistkleur levert, plus een
+// post-processing-keten: HDR-render met MSAA → GTAO (ambient occlusion) →
+// bloom → tone mapping (OutputPass) → kleurcorrectie + vignet.
+// Kwaliteit (toets Q): 'hoog' = alles aan, 'laag' = zonder AO/bloom en met
+// lagere pixelratio, voor minder snelle computers.
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+export const QUALITY_KEY = 'fiets.quality';
+export function getQuality() {
+  return localStorage.getItem(QUALITY_KEY) === 'laag' ? 'laag' : 'hoog';
+}
+
+// Lucht per ambiance: troebelheid (heiig ↔ helder), Rayleigh (blauw), Mie
+// (zon-halo), plus kleurcorrectie na tone mapping.
+const SKY = {
+  middag: { turbidity: 3.2, rayleigh: 1.2, mie: 0.004, mieG: 0.82, gain: 1.0, sat: 1.06, contrast: 1.06, tint: [1.0, 1.0, 1.0] },
+  ochtend: { turbidity: 6.5, rayleigh: 1.6, mie: 0.006, mieG: 0.86, gain: 1.0, sat: 1.0, contrast: 1.04, tint: [1.03, 1.0, 0.95] },
+  avond: { turbidity: 7.5, rayleigh: 2.4, mie: 0.008, mieG: 0.9, gain: 1.0, sat: 1.08, contrast: 1.06, tint: [1.06, 0.99, 0.9] },
+  grijs: { turbidity: 18, rayleigh: 0.6, mie: 0.02, mieG: 0.7, gain: 0.9, sat: 0.85, contrast: 1.0, tint: [0.98, 1.0, 1.02] },
+};
+
+// Bouwt de lucht in de scène en geeft {sky, sunDir, envTex, horizon, grade}.
+// De lucht is een gigantische kubus rond de camera (update() zet hem op de
+// camerapositie); envTex is een PMREM van dezelfde lucht zonder zonneschijf.
+// Sky.js is gekalibreerd voor exposure ~0.5; wij renderen de rest van de
+// scène op exposure 1, dus de hemel krijgt een eigen helderheidsfactor.
+const SKY_GAIN = 0.42;
+function makeSky(gain) {
+  const sky = new Sky();
+  sky.material.uniforms.skyGain = { value: gain };
+  sky.material.fragmentShader = sky.material.fragmentShader
+    .replace('void main() {', 'uniform float skyGain;\nvoid main() {')
+    .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * skyGain, 1.0 );');
+  return sky;
+}
+
+export function buildSky(renderer, scene, amb) {
+  const cfg = SKY[amb.id] || SKY.middag;
+  const sky = makeSky(SKY_GAIN * cfg.gain);
+  sky.scale.setScalar(20000);
+  sky.frustumCulled = false;
+  const u = sky.material.uniforms;
+  u.turbidity.value = cfg.turbidity;
+  u.rayleigh.value = cfg.rayleigh;
+  u.mieCoefficient.value = cfg.mie;
+  u.mieDirectionalG.value = cfg.mieG;
+  const sunDir = new THREE.Vector3(...amb.sunPos).normalize();
+  u.sunPosition.value.copy(sunDir).multiplyScalar(1000);
+  scene.add(sky);
+
+  // Omgevingslicht uit dezelfde lucht. Eigen scène zodat de PMREM alleen de
+  // hemel ziet; de zonneschijf zelf zou als harde vlek in de reflecties staan
+  // en wordt daarom (alleen hier) gedempt via een lagere Mie-coëfficiënt.
+  const envScene = new THREE.Scene();
+  const envSky = makeSky(SKY_GAIN * cfg.gain);
+  envSky.scale.setScalar(1000);
+  for (const k of ['turbidity', 'rayleigh', 'mieDirectionalG', 'sunPosition']) {
+    envSky.material.uniforms[k].value = u[k].value;
+  }
+  envSky.material.uniforms.mieCoefficient.value = cfg.mie * 0.25;
+  envScene.add(envSky);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTex = pmrem.fromScene(envScene, 0.02).texture;
+  pmrem.dispose();
+  envSky.geometry.dispose();
+  envSky.material.dispose();
+
+  const horizon = sampleHorizon(renderer, sky, sunDir);
+  return { sky, sunDir, envTex, horizon, grade: cfg };
+}
+
+// Mistkleur = de lucht vlak boven de horizon, loodrecht op de zon (lineaire
+// HDR-waarde uit een float-rendertarget). Mist wordt in de HDR-buffer gemengd
+// en daarna samen met de lucht getonemapt, dus dit sluit naadloos aan.
+function sampleHorizon(renderer, sky, sunDir) {
+  const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.FloatType });
+  const cam = new THREE.PerspectiveCamera(30, 1, 1, 30000);
+  const s = new THREE.Scene();
+  const parent = sky.parent;
+  s.add(sky);
+  const az = Math.atan2(sunDir.x, sunDir.z) + Math.PI / 2;
+  cam.lookAt(Math.sin(az), 0.03, Math.cos(az));
+  const prevRT = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt);
+  renderer.render(s, cam);
+  const px = new Float32Array(16 * 16 * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, 16, 16, px);
+  renderer.setRenderTarget(prevRT);
+  rt.dispose();
+  parent.add(sky);
+  const c = new THREE.Color();
+  let n = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    if (!Number.isFinite(px[i])) continue;
+    c.r += px[i]; c.g += px[i + 1]; c.b += px[i + 2];
+    n++;
+  }
+  if (n) c.multiplyScalar(1 / n);
+  return c;
+}
+
+// Kleurcorrectie na de tone mapping (in beeldruimte): verzadiging, contrast,
+// een lichte kleurtint per ambiance en een zacht vignet.
+const GradeShader = {
+  name: 'GradeShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    sat: { value: 1.0 },
+    contrast: { value: 1.0 },
+    tint: { value: new THREE.Vector3(1, 1, 1) },
+    vignette: { value: 0.22 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform float sat, contrast, vignette;
+    uniform vec3 tint;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = c.rgb * tint;
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, sat);
+      col = (col - 0.5) * contrast + 0.5;
+      vec2 d = vUv - 0.5;
+      col *= 1.0 - vignette * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
+    }`,
+};
+
+export class PostFX {
+  constructor(renderer, scene, camera, grade) {
+    this.renderer = renderer;
+    this.quality = getQuality();
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(renderer, rt);
+    this.composer.addPass(new RenderPass(scene, camera));
+    this.gtao = new GTAOPass(scene, camera, size.x, size.y);
+    this.gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 16 });
+    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+    this.gtao.blendIntensity = 0.9;
+    this.composer.addPass(this.gtao);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.22, 0.6, 0.92);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.grade = new ShaderPass(GradeShader);
+    this.grade.uniforms.sat.value = grade.sat;
+    this.grade.uniforms.contrast.value = grade.contrast;
+    this.grade.uniforms.tint.value.set(...grade.tint);
+    this.composer.addPass(this.grade);
+    this.applyQuality();
+  }
+
+  applyQuality() {
+    const high = this.quality === 'hoog';
+    this.gtao.enabled = high;
+    this.bloom.enabled = high;
+    this.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 2) : 1);
+    this.resize();
+  }
+
+  toggleQuality() {
+    this.quality = this.quality === 'hoog' ? 'laag' : 'hoog';
+    localStorage.setItem(QUALITY_KEY, this.quality);
+    this.applyQuality();
+    return this.quality;
+  }
+
+  resize() {
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.composer.setPixelRatio(1);
+    this.composer.setSize(size.x, size.y);
+  }
+
+  render() {
+    this.composer.render();
+  }
+
+  dispose() {
+    this.composer.dispose();
+    this.gtao.dispose();
+    this.bloom.dispose();
+    // Pixelratio terug voor de showroom.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  }
+}

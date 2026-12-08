@@ -26,7 +26,7 @@ function prepare(root) {
   root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
-      o.receiveShadow = false;
+      o.receiveShadow = true; // zelfschaduw: dakranden, luifels, kruinen
       o.geometry.userData.shared = true;
       o.userData.shared = true;
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) {

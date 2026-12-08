@@ -465,10 +465,10 @@ const BERG_TEXTS = ['COL DU TERRY — 9%', 'MONT VENTOUX 12 KM', "ALPE D'HUEZ �
 
 // ─── Ambiance: gekozen bij runstart, middag = huidige look ───
 export const AMBIANCES = [
-  { id: 'middag', weight: 3, sky: 0x8ec9f0, fog: 0xbcd8ee, fogNear: 70, fogFar: 460, sun: 0xfff3d6, sunI: 1.7, sunPos: [25, 45, -15], hemiSky: 0xcfe4ff, hemiGnd: 0x4f7a3f, hemiI: 0.85 },
-  { id: 'ochtend', weight: 2, sky: 0x9cc8e6, fog: 0xe3d3ae, fogNear: 60, fogFar: 420, sun: 0xffe2a8, sunI: 1.55, sunPos: [45, 26, -15], hemiSky: 0xf0e2c4, hemiGnd: 0x5a7a40, hemiI: 0.75 },
-  { id: 'avond', weight: 2, sky: 0xf0a868, fog: 0xecb98e, fogNear: 65, fogFar: 400, sun: 0xffb26b, sunI: 1.45, sunPos: [-40, 22, -10], hemiSky: 0xffd2a4, hemiGnd: 0x6a5a38, hemiI: 0.70 },
-  { id: 'grijs', weight: 1, sky: 0xb6c3cf, fog: 0xc4ced8, fogNear: 55, fogFar: 380, sun: 0xe9edf3, sunI: 0.95, sunPos: [20, 50, -10], hemiSky: 0xd2dae2, hemiGnd: 0x59704a, hemiI: 1.05 },
+  { id: 'middag', weight: 3, sky: 0x8ec9f0, fog: 0xbcd8ee, fogNear: 70, fogFar: 460, sun: 0xfff3d6, sunI: 1.7, sunPos: [25, 45, -15], hemiSky: 0xcfe4ff, hemiGnd: 0x4f7a3f, hemiI: 0.85, haze: 0.00085 },
+  { id: 'ochtend', weight: 2, sky: 0x9cc8e6, fog: 0xe3d3ae, fogNear: 60, fogFar: 420, sun: 0xffe2a8, sunI: 1.55, sunPos: [45, 14, -15], hemiSky: 0xf0e2c4, hemiGnd: 0x5a7a40, hemiI: 0.75, haze: 0.0014 },
+  { id: 'avond', weight: 2, sky: 0xf0a868, fog: 0xecb98e, fogNear: 65, fogFar: 400, sun: 0xffb26b, sunI: 1.45, sunPos: [-44, 10, -12], hemiSky: 0xffd2a4, hemiGnd: 0x6a5a38, hemiI: 0.70, haze: 0.0011 },
+  { id: 'grijs', weight: 1, sky: 0xb6c3cf, fog: 0xc4ced8, fogNear: 55, fogFar: 380, sun: 0xe9edf3, sunI: 0.95, sunPos: [20, 50, -10], hemiSky: 0xd2dae2, hemiGnd: 0x59704a, hemiI: 1.05, haze: 0.0024 },
 ];
 
 // ─── Zones: het parcours als lazy plan {type, start, end, fx} ───
@@ -911,7 +911,8 @@ export class World {
       this.refillChunk(mesh);
     };
     this.roadChunks = new Scroller(scene, 9, 60, () => this.makeChunk(ROAD_W, 60, roadMat, 0.02, false, true), placeChunk, -120);
-    this.grassChunks = new Scroller(scene, 9, 60, () => this.makeChunk(500, 30, grassMat, 0, true, false), placeChunk, -120);
+    // 6 km breed: met de verre nevel zie je anders de rand van de wereld.
+    this.grassChunks = new Scroller(scene, 9, 60, () => this.makeChunk(6000, 30, grassMat, 0, true, false), placeChunk, -120);
 
     this.buildMountains();
     this.buildClouds();
