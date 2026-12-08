@@ -8,6 +8,7 @@ import { preloadRiderModel } from './rider.js';
 import { preloadEnvModels } from './envModels.js';
 import { Showroom } from './menus.js';
 import { Race } from './game.js';
+import { TitleScene } from './titleScene.js';
 import { sfx } from './audio.js';
 
 // Parcours-opties: index 0 = oneindig gegenereerd, daarna de vaste etappes.
@@ -119,9 +120,25 @@ function updateShowroom() {
   showroom.show(buildRig(char, bike));
 }
 
+// Titelscherm-achtergrond: een willekeurig stuk parcours (titleScene.js).
+// Pas als renner, fietsen én decor geladen zijn; tot dan de showroom.
+let envReady = false;
+let titleScene = null;
+function ensureTitleScene() {
+  if (titleScene || !modelsReady || !envReady) return;
+  titleScene = new TitleScene(renderer, CHARACTERS[charIdx]);
+}
+
+function disposeTitleScene() {
+  if (!titleScene) return;
+  titleScene.dispose();
+  titleScene = null;
+}
+
 function showTitle() {
   state = 'title';
   setScreen('screen-title');
+  ensureTitleScene();
   updateShowroom();
 }
 
@@ -144,6 +161,7 @@ function startRace() {
   localStorage.setItem('fiets.stage', String(stageIdx));
   setScreen(null);
   state = 'race';
+  disposeTitleScene(); // GPU-geheugen vrij; terug op het titelscherm komt er een nieuw landschap
   race = new Race(renderer, CHARACTERS[charIdx], BIKES[bikeIdx], STAGE_OPTIONS[stageIdx], {
     onQuit() {
       race.dispose();
@@ -224,6 +242,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   const aspect = window.innerWidth / window.innerHeight;
   showroom.resize(aspect);
+  if (titleScene) titleScene.resize(aspect);
   if (race) race.resize(aspect);
 });
 
@@ -234,6 +253,9 @@ function loop() {
   if (race) {
     race.update(dt);
     if (race) race.render(renderer); // race kan in update() zijn beëindigd
+  } else if (state === 'title' && titleScene) {
+    titleScene.update(dt);
+    titleScene.render();
   } else {
     showroom.update(dt);
     showroom.render(renderer);
@@ -246,8 +268,12 @@ loop();
 // GLB-modellen (fietsen, renner, decor) laden op de achtergrond. De showroom
 // blijft leeg tot fietsen en renner er zijn; bij mislukken valt hij terug op
 // de procedurele modellen.
+const envLoaded = preloadEnvModels();
 Promise.all([preloadBikeModels(), preloadRiderModel()]).then(() => {
   modelsReady = true;
   if (state !== 'race') updateShowroom();
+  return envLoaded;
+}).then(() => {
+  envReady = true;
+  if (state === 'title') ensureTitleScene();
 });
-preloadEnvModels();

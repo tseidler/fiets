@@ -2321,8 +2321,11 @@ export class World {
     this.kmSigns.update(playerZ);
     for (const r of this.propRows) r.update(playerZ, 60);
     this.bergSigns.update(playerZ);
-    this.obstacles.update(playerZ, time);
-    this.powerups.update(playerZ, time);
+    // Titelscherm: alleen decor, geen obstakels of power-ups op de weg.
+    if (this.gameplay !== false) {
+      this.obstacles.update(playerZ, time);
+      this.powerups.update(playerZ, time);
+    }
   }
 
   dispose() {

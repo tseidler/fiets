@@ -2,14 +2,13 @@
 // (op 0 W vasthouden = remmen), A/J en D/L sturen over de weg. Spatie =
 // springen. Vermogen en stamina: zie physics.js.
 import * as THREE from 'three';
-import { World, ZONES, AMBIANCES } from './world.js';
+import { ZONES } from './world.js';
+import { Environment, pickAmbiance } from './environment.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
 import { Terrain } from './terrain.js';
 import { RNG } from './rng.js';
-import { buildRig, disposeObject } from './models.js';
+import { buildRig } from './models.js';
 import { PU_DEFS } from './powerups.js';
-import { buildSky, PostFX } from './render.js';
-import { farHaze } from './envModels.js';
 import { DustFX } from './fx.js';
 import { Peloton, poseRider } from './peloton.js';
 import { sfx } from './audio.js';
@@ -47,17 +46,6 @@ const MILESTONE_PHRASES = ['Allez allez!', 'Chapeau!', 'Formidable!', 'Het pelot
 
 const el = (id) => document.getElementById(id);
 
-function pickWeighted(list, rng) {
-  let total = 0;
-  for (const it of list) total += it.weight;
-  let roll = rng.next() * total;
-  for (const it of list) {
-    roll -= it.weight;
-    if (roll <= 0) return it;
-  }
-  return list[list.length - 1];
-}
-
 export class Race {
   constructor(renderer, char, bike, stage, cb) {
     this.renderer = renderer;
@@ -84,45 +72,12 @@ export class Race {
     this.startZ = Math.max(0, Number(params.get('start')) || 0);
     const rng = new RNG(this.seed);
     // Debug: ?amb=avond kiest een vaste ambiance (middag/ochtend/avond/grijs).
-    this.ambiance = AMBIANCES.find((a) => a.id === params.get('amb')) || pickWeighted(AMBIANCES, rng.fork(0));
+    this.ambiance = pickAmbiance(rng.fork(0));
     this.terrain = new Terrain(rng.fork(3), this.stage ? this.stage.profile : null);
-
-    const amb = this.ambiance;
-    // Fysische lucht: levert de achtergrond, de omgevingsbelichting (IBL) en
-    // de mistkleur. Het hemisfeerlicht is nu alleen nog een zachte bijvulling.
-    this.skyFx = buildSky(renderer, this.scene, amb);
-    this.scene.environment = this.skyFx.envTex;
-    this.scene.environmentIntensity = 0.75;
-    const hemi = new THREE.HemisphereLight(amb.hemiSky, amb.hemiGnd, amb.hemiI * 0.35);
-    this.scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(amb.sun, amb.sunI * 1.15);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
-    this.sun.shadow.bias = -0.0002;
-    this.sun.shadow.normalBias = 0.04;
-    // Groot schaduwfrustum, naar voren geschoven (achter de camera hoeft
-    // niets): scherpe schaduwen tot ~90 m vooruit. Lage zon = langere
-    // schaduwen, dus nog iets ruimer.
-    const wide = amb.sunPos[1] < 30;
-    const half = wide ? 80 : 68;
-    this.sun.shadow.camera.left = -half;
-    this.sun.shadow.camera.right = half;
-    this.sun.shadow.camera.top = half;
-    this.sun.shadow.camera.bottom = -half;
-    this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 400;
-    this.scene.add(this.sun, this.sun.target);
-    // Zon ver weg in de richting van de lucht-zon: schaduwen kloppen met de
-    // zonneschijf aan de hemel.
-    this.sunOff = this.skyFx.sunDir.clone().multiplyScalar(160).toArray();
-
-    this.world = new World(this.scene, rng, this.ambiance, this.terrain, this.stage);
-    // Lucht i.p.v. effen achtergrond; atmosferische nevel in de horizonkleur
-    // (lineair, HDR — wordt samen met de lucht getonemapt).
-    this.scene.background = null;
-    this.scene.fog = new THREE.FogExp2(this.skyFx.horizon, amb.haze);
-    farHaze.value = amb.haze * 0.09; // verre bergen: dunnere luchtperspectief-nevel
-    this.post = new PostFX(renderer, this.scene, this.camera, this.skyFx.grade);
+    // Lucht, zon, nevel, parcours en nabewerking (environment.js).
+    this.env = new Environment(renderer, this.scene, this.camera, rng, this.ambiance, this.terrain, this.stage);
+    this.world = this.env.world;
+    this.post = this.env.post;
     this.dust = new DustFX(this.scene);
     this.world.grass.setVisible(this.post.quality === 'hoog');
     this.rig = buildRig(char, bike);
@@ -628,8 +583,7 @@ export class Race {
     this.camera.updateProjectionMatrix();
 
     // Zon-frustum blijft gecentreerd op de speler, meedeinend met h(z) en x(z)
-    this.sun.target.position.set(curveHere, hHere, this.z + 22);
-    this.sun.position.set(curveHere + this.sunOff[0], hHere + this.sunOff[1], this.z + 22 + this.sunOff[2]);
+    this.env.followSun(curveHere, hHere, this.z);
 
     this.world.update(this.z, dt, this.time);
     this.post.tick(this.rawDt ?? dt);
@@ -734,9 +688,7 @@ export class Race {
   }
 
   render() {
-    // Lucht-kubus rond de camera: de hemel staat altijd "oneindig" ver weg.
-    this.skyFx.sky.position.copy(this.camera.position);
-    this.post.render();
+    this.env.render(this.camera);
   }
 
   resize(aspect) {
@@ -753,10 +705,6 @@ export class Race {
     this.hud.root.classList.add('hidden');
     this.hud.countdown.classList.add('hidden');
     this.hud.toast.classList.add('hidden');
-    this.world.dispose(); // gepoolde obstakels staan buiten de scene
-    this.sun.dispose(); // ruimt de shadow-rendertarget deterministisch op
-    this.post.dispose();
-    this.skyFx.envTex.dispose();
-    disposeObject(this.scene);
+    this.env.dispose();
   }
 }
