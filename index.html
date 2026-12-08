@@ -31,8 +31,22 @@
     .subtitle { font-size: clamp(16px, 2.4vw, 24px); font-weight: 600; color: #eaeef7; text-shadow: 0 2px 8px rgba(0,0,0,0.8); }
     .blink { font-size: 20px; font-weight: 700; color: #ffd600; animation: blink 1.1s steps(2) infinite; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }
     @keyframes blink { 50% { opacity: 0.15; } }
-    .credits { font-size: 15px; color: #c8cfdc; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
-    .credits .key { margin: 0 2px; }
+    /* Toetsenoverzicht op het titelscherm: 3 × 3 vakjes, toetsen rechts
+       uitgelijnd in hun kolom, label erachter. */
+    .controls {
+      display: grid; grid-template-columns: repeat(3, auto auto); align-items: center;
+      column-gap: 12px; row-gap: 10px; padding: 16px 26px;
+      background: rgba(13,16,23,0.72); border: 2px solid rgba(255,255,255,0.1); border-radius: 14px;
+      font-size: 15px; font-weight: 600; color: #dfe4ee;
+    }
+    .controls .keys { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
+    .controls .lbl { text-align: left; padding-right: 22px; white-space: nowrap; }
+    .controls .lbl:nth-child(6n) { padding-right: 0; }
+    .controls .key { font-size: 13px; min-width: 26px; padding: 3px 6px; border-bottom-width: 3px; }
+    .controls .or { font-size: 12px; color: #7f8aa0; margin: 0 2px; }
+    .controls small { display: block; font-size: 11.5px; font-weight: 600; color: #8f9ab0; }
+    .tips { font-size: 14px; font-weight: 600; color: #c8cfdc; line-height: 1.7; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+    .tips b { color: #ffd600; font-weight: 700; }
 
     #screen-select { justify-content: flex-end; padding-bottom: 4vh; background: linear-gradient(180deg, rgba(13,16,23,0.3), transparent 30%, rgba(13,16,23,0.85) 75%); }
     #screen-select h1 {
@@ -222,14 +236,29 @@
       <div class="logo">FIETS!</div>
       <div class="subtitle">Rij met het peloton mee, verdeel je krachten en kom als eerste over de streep</div>
       <div class="blink">DRUK OP ENTER OM TE STARTEN</div>
-      <div class="credits">
-        Harder / zachter trappen: <span class="key">W</span> <span class="key">S</span> of <span class="key">I</span> <span class="key">K</span> &nbsp;·&nbsp;
-        Sturen: <span class="key">A</span> <span class="key">D</span> of <span class="key">J</span> <span class="key">L</span> &nbsp;·&nbsp;
-        Op 0 W <span class="key">S</span> vasthouden = remmen<br>
-        Boven je basiswattage loopt je stamina leeg — is hij op, dan moet je even rustig trappen &nbsp;·&nbsp;
-        In het wiel van een ander rij je uit de wind &nbsp;·&nbsp;
-        Springen: <span class="key">SPATIE</span> &nbsp;·&nbsp; Power-up: <span class="key">F</span> &nbsp;·&nbsp;
-        Camera: <span class="key">V</span> &nbsp;·&nbsp; Pauze: <span class="key">P</span> &nbsp;·&nbsp; Beeld: <span class="key">Q</span>
+      <div class="controls">
+        <span class="keys"><span class="key">W</span><span class="key">S</span><span class="or">of</span><span class="key">I</span><span class="key">K</span></span>
+        <span class="lbl">Harder / zachter trappen</span>
+        <span class="keys"><span class="key">A</span><span class="key">D</span><span class="or">of</span><span class="key">J</span><span class="key">L</span></span>
+        <span class="lbl">Sturen</span>
+        <span class="keys"><span class="key">S</span></span>
+        <span class="lbl">Remmen<small>vasthouden op 0 W</small></span>
+        <span class="keys"><span class="key">SPATIE</span></span>
+        <span class="lbl">Springen</span>
+        <span class="keys"><span class="key">F</span></span>
+        <span class="lbl">Power-up</span>
+        <span class="keys"><span class="key">V</span></span>
+        <span class="lbl">Camera</span>
+        <span class="keys"><span class="key">P</span></span>
+        <span class="lbl">Pauze</span>
+        <span class="keys"><span class="key">Q</span></span>
+        <span class="lbl">Beeldkwaliteit</span>
+        <span class="keys"><span class="key">ESC</span></span>
+        <span class="lbl">Menu</span>
+      </div>
+      <div class="tips">
+        <b>Stamina:</b> boven je basiswattage loopt hij leeg — is hij op, dan moet je even rustig trappen<br>
+        <b>Uit de wind:</b> in het wiel van een ander kost hetzelfde tempo minder en komt je stamina terug
       </div>
     </div>
 
