@@ -32,6 +32,7 @@ Open daarna http://localhost:5173 in Chrome.
 - Kies 1 van de 3 renners: **Jef** (gele trui, allrounder, 72 kg / 300 W), **Pien** (bolletjestrui, lichte klimmer, 54 kg / 250 W, springt het hoogst), **Bram** (groene trui, sprinter, 84 kg / 330 W).
 - Kies 1 van de 10 fietsen: 5 racefietsen (licht en aero) en 5 mountainbikes (zwaarder, maar springen hoger en rijden beter over kasseien).
 - **Watts en stamina.** Je kiest zelf hoe hard je trapt. Trap je je basiswattage (het witte streepje op de wattmeter), dan blijft je stamina gelijk; trap je meer, dan loopt hij leeg; trap je minder, dan vult hij bij. Is je stamina op, dan zak je terug naar 2/3 van je basiswattage tot hij weer op 30% staat. Lichte renners en fietsen hebben bergop minder watt nodig.
+- **Peloton.** Je start met zeven andere renners: de twee renners die je niet koos en vijf computer-renners (Lotte, Mo, Sven, Fleur, Kees). Ze rijden met dezelfde watts- en staminaregels als jij. Rijd je vlak achter iemand (tot ~5 m), dan rijd je uit de wind en kost hetzelfde tempo ~35% minder luchtweerstand. Klimmers vallen aan op de cols, sprinters bewaren hun krachten voor de laatste 300-400 m. In een etappe wint wie als eerste over de streep komt; het klassement staat rechtsboven.
 - Het parcours is oneindig. Stuur om strobalen, pionnen, een valpartij of een beer heen, of spring eroverheen; boomstammen en hekken liggen over de hele weg. Kasseienstroken (pavé) en de berm remmen je af — vooral op een racefiets. Power-ups hangen links, midden of rechts boven de weg.
 - Je hebt 3 levens. Drie keer vallen ("Chute!") betekent einde rit. Je afstand is je score; het record wordt lokaal bewaard.
 
@@ -54,3 +55,4 @@ Open daarna http://localhost:5173 in Chrome.
 - Grondtexturen (PBR, naadloos): `public/textures/`, gemaakt door `tools/textures/build_textures.py` (`blender -b -P tools/textures/build_textures.py`).
 - Beeld: `src/render.js` (lucht, omgevingslicht, nevel, post-processing; toets **Q** wisselt hoog/laag), `src/grass.js` (3D-gras), `src/groundMaterial.js` (grond, berm, kasseien) en `terrain.groundHeight` (heuvels naast de weg).
 - Vermogen, snelheid en stamina: `src/physics.js` (arcade-afstelling bovenin; tests: `npm test`). Sprong, sturen en camera: `src/game.js`
+- Peloton: `src/peloton.js` (opstelling, beweging, contact, klassement) en `src/botBrain.js` (koersgedrag: volgen, aanvallen, sprinten, obstakels ontwijken); de computer-renners staan in `BOTS` in `src/data.js`. Debug: `?debug` zet de race op `window.__race`, `?start=5000` begint verderop in het parcours.

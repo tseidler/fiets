@@ -153,10 +153,11 @@ function startRace() {
     onGameOver(stats) {
       state = 'over';
       const title = el('go-title');
-      title.textContent = stats.won ? 'ETAPPE GEWONNEN !' : 'CHUTE FINALE !';
-      title.classList.toggle('win', !!stats.won);
+      title.textContent = stats.won ? 'ETAPPE GEWONNEN !' : stats.finished ? `${stats.place}e PLAATS` : 'CHUTE FINALE !';
+      title.classList.toggle('win', !!stats.finished);
       el('go-stats').innerHTML =
         (stats.stageName ? `<div class="go-row"><span>Etappe</span><b>${stats.stageName}</b></div>` : '') +
+        `<div class="go-row"><span>${stats.finished ? 'Uitslag' : 'Positie'}</span><b>${stats.place}e van ${stats.field}</b></div>` +
         `<div class="go-row"><span>Afstand</span><b>${stats.distLabel}</b></div>` +
         (stats.stageName ? `<div class="go-row"><span>Tijd</span><b>${fmtTime(stats.time)}</b></div>` : '') +
         `<div class="go-row"><span>Obstakels overleefd</span><b>${stats.jumps}</b></div>` +
@@ -167,7 +168,11 @@ function startRace() {
       setScreen('screen-gameover');
     },
   });
+  if (DEBUG) window.__race = race;
 }
+
+// Debug: ?debug zet de lopende race op window.__race (console/tests).
+const DEBUG = new URLSearchParams(location.search).has('debug');
 
 function confirmSelect() {
   sfx.ensure();

@@ -3,7 +3,7 @@
 // springen. Vermogen en stamina: zie physics.js.
 import * as THREE from 'three';
 import { World, ZONES, AMBIANCES, ROAD_W } from './world.js';
-import { riderSpec, RiderEngine, stepSpeed, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
+import { riderSpec, RiderEngine, stepSpeed, jumpVy, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
 import { Terrain } from './terrain.js';
 import { RNG } from './rng.js';
 import { buildRig, disposeObject } from './models.js';
@@ -11,6 +11,7 @@ import { PU_DEFS } from './powerups.js';
 import { buildSky, PostFX } from './render.js';
 import { farHaze } from './envModels.js';
 import { DustFX } from './fx.js';
+import { Peloton, poseRider } from './peloton.js';
 import { sfx } from './audio.js';
 
 const GRAVITY = 22;
@@ -129,6 +130,10 @@ export class Race {
     // (leunen in de bocht) — elk in het frame van de vorige.
     this.rig.rotation.order = 'YXZ';
     this.scene.add(this.rig);
+    // Computer-renners op de startlijn rond de speler (eigen RNG-stream 4).
+    this.peloton = new Peloton(this.scene, this.terrain, this.world, rng.fork(4), this.stage, char, this.startZ);
+    this.draft = 1;
+    this.place = 0; // finishplek (0 = nog niet binnen)
 
     // Toestand
     this.phase = 'countdown';
@@ -183,6 +188,7 @@ export class Race {
     this.hud = {
       root: el('hud'), speed: el('speed-num'), dist: el('hud-dist'),
       hearts: el('hud-hearts'), best: el('hud-best'),
+      draft: el('hud-draft'), standings: el('hud-standings'),
       power: el('power-num'), powerFill: el('power-fill'), powerFtp: el('power-ftp'),
       stamina: el('hud-stamina'), staminaFill: el('stamina-fill'),
       countdown: el('countdown'), toast: el('toast'), flash: el('flash'),
@@ -253,8 +259,7 @@ export class Race {
     this.jumpBuf = 0;
     this.grounded = false;
     // Bergop werkt als schans; bergaf geen aftrek (obstakels blijven haalbaar).
-    const s = this.terrain.slopeAt(this.z);
-    let vy = (6.6 + Math.min(this.speed, 16) * 0.07) * this.jumpMod + Math.max(0, s) * this.speed;
+    let vy = jumpVy(this.speed, this.terrain.slopeAt(this.z), this.jumpMod);
     // Veertje: 1.5× spronghoogte ⇒ vy × √1.5; cap houdt de renner in beeld.
     if (this.featherT > 0) vy = Math.min(13, vy * Math.sqrt(1.5));
     this.vy = vy;
@@ -383,6 +388,9 @@ export class Race {
       if (this.starT <= 0) this.aura.visible = false;
     }
 
+    // Peloton eerst: dan klopt de finishvolgorde als de speler deze frame binnenkomt.
+    this.peloton.update(dt, this, this.phase === 'riding');
+
     if (this.phase === 'riding' && !this.crashed) {
       // Vermogen: W/S verstellen het gekozen vermogen (de speler ziet alleen
       // wat er werkelijk getrapt wordt). Op 0 W nog steeds S = remmen; dan
@@ -400,9 +408,11 @@ export class Race {
       const zn = this.world.course.zoneAt(this.z);
       const slope = this.terrain.slopeAt(this.z);
       // In de lucht geen aandrijving en geen helling, alleen weerstand.
+      // Achter een andere renner: minder luchtweerstand.
+      this.draft = this.peloton.draftFor(this, this);
       this.speed = this.grounded
-        ? stepSpeed(this.spec, P, this.speed, slope, dt, zn.fx.drag || 1)
-        : stepSpeed(this.spec, 0, this.speed, 0, dt, zn.fx.drag || 1);
+        ? stepSpeed(this.spec, P, this.speed, slope, dt, zn.fx.drag || 1, this.draft)
+        : stepSpeed(this.spec, 0, this.speed, 0, dt, zn.fx.drag || 1, this.draft);
       if (braking) this.speed = Math.max(0, this.speed - BRAKE_DECEL * dt);
       if (!braking && pedalW > 15 && this.speed > 0.5) {
         const cadence = 0.55 + 0.65 * Math.min(1.25, this.speed / REF_SPEED);
@@ -443,8 +453,9 @@ export class Race {
       this.z += this.speed * dt;
       this.maxSpeed = Math.max(this.maxSpeed, this.speed);
 
-      // Finishlijn van een etappe gehaald: gewonnen!
+      // Finishlijn van een etappe gehaald: plek in de uitslag.
       if (this.stage && this.z >= this.stage.length) {
+        this.place = this.peloton.finishPlayer();
         sfx.fanfare();
         this.finish(true);
         return;
@@ -562,21 +573,8 @@ export class Race {
         this.invuln = 2;
       }
     } else {
-      // Yaw volgt de wegas door de bocht (grijpt bewust NIET tijdens de
-      // crash-tuimel, net als pitch/roll hieronder).
-      // Sturen draait de neus mee in de rijrichting.
-      this.rig.rotation.y = Math.atan(this.terrain.curveSlopeAt(this.z) + this.vx / Math.max(this.speed, 3));
-      // Pitch-lerp: op de grond volgt de neus de helling, in de lucht de
-      // verticale snelheid.
-      const pitch = this.grounded ? -Math.atan(this.terrain.slopeAt(this.z)) : -this.vy * 0.035;
-      this.rig.rotation.x += (pitch - this.rig.rotation.x) * Math.min(1, dt * 10);
-      // Leunen in de bocht: rolhoek uit centripetale versnelling v²·κ, met κ
-      // als eindige differentie van de koers (analytische x'' is de ramp-term
-      // niet waard). Negatief teken: top van de renner naar het bochtcentrum.
-      const kappa = (this.terrain.curveSlopeAt(this.z + 3) - this.terrain.curveSlopeAt(this.z - 3)) / 6;
-      // Sturen: leunen naar de kant waar je heen gaat.
-      const lean = Math.max(-0.32, Math.min(0.32, -Math.atan((this.speed * this.speed * kappa) / 9.8) - this.vx * 0.05));
-      this.rig.rotation.z += (lean - this.rig.rotation.z) * Math.min(1, dt * 6);
+      // Rijhouding (yaw/pitch/leunen); grijpt bewust NIET tijdens de crash-tuimel.
+      poseRider(this.rig, this.terrain, this, dt);
     }
 
     if (this.invuln > 0) {
@@ -622,6 +620,7 @@ export class Race {
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.35;
     }
     this.camera.lookAt(this._look);
+    this.peloton.hideNearCamera(this.camera.position);
     // Ratio-cap: tijdens de turbo-boost mag de FOV extra open (snelheidsgevoel),
     // maar niet onbeperkt.
     this.camera.fov = 62 + Math.min(1.7, this.speed / REF_SPEED) * 12;
@@ -638,6 +637,11 @@ export class Race {
     // HUD — in etappe-modus telt de teller in "echte" kilometers naar de finish
     this.hud.speed.textContent = String(Math.round(this.speed * 3.6));
     this.updatePowerHud();
+    this._standT = (this._standT ?? 0) - dt;
+    if (this._standT <= 0) {
+      this._standT = 0.25;
+      this.updateStandings();
+    }
     this.hud.dist.textContent = this.stage
       ? `${(this.z * this.kmFactor).toFixed(1)} / ${this.stage.km} km`
       : this.z < 1000 ? `${Math.floor(this.z)} m` : `${(this.z / 1000).toFixed(2)} km`;
@@ -667,6 +671,11 @@ export class Race {
       this._hudSt = st;
       this.hud.staminaFill.style.width = `${st}%`;
     }
+    const inDraft = this.draft < 0.92 && !this.crashed;
+    if (inDraft !== this._hudDraft) {
+      this._hudDraft = inDraft;
+      this.hud.draft.classList.toggle('hidden', !inDraft);
+    }
     const ex = this.engine.exhausted;
     if (ex !== this._hudEx) {
       this._hudEx = ex;
@@ -675,10 +684,26 @@ export class Race {
     }
   }
 
+  // Klassement rechtsboven: plek, naam en afstand tot de speler.
+  updateStandings() {
+    const rows = this.peloton.standings(this);
+    let html = '';
+    rows.forEach((r, i) => {
+      const gap = r.isPlayer ? '' : `${r.z >= this.z ? '+' : '−'}${Math.round(Math.abs(r.z - this.z))} m`;
+      html += `<div class="st-row${r.isPlayer ? ' me' : ''}"><b>${i + 1}</b><span>${r.name}</span><i>${gap}</i></div>`;
+    });
+    if (html !== this._standHtml) {
+      this._standHtml = html;
+      this.hud.standings.innerHTML = html;
+    }
+  }
+
   finish(won = false) {
     this.frozen = true;
     this.hud.root.classList.add('hidden');
     this.hud.toast.classList.add('hidden');
+    const rows = this.peloton.standings(this);
+    const place = won ? this.place : rows.findIndex((r) => r.isPlayer) + 1;
     const newBest = this.z > this.best;
     if (newBest) localStorage.setItem('fiets.best', String(Math.floor(this.z)));
     this.cb.onGameOver({
@@ -692,7 +717,10 @@ export class Race {
       best: Math.max(this.best, Math.floor(this.z)),
       newBest,
       seed: this.seed,
-      won,
+      won: won && place === 1,
+      finished: won,
+      place,
+      field: rows.length,
       time: this.rideTime,
       stageName: this.stage ? this.stage.name : null,
     });

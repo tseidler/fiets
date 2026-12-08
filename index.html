@@ -122,6 +122,19 @@
     #hud-stamina.exhausted #stamina-fill { background: #ff3b4e; }
     #hud-stamina.exhausted .meter { animation: blinkred 0.5s steps(2) infinite; }
     @keyframes blinkred { 50% { border-color: #ff3b4e; } }
+    #hud-draft { font-size: 15px; color: #9fe0ff; margin-top: -2px; }
+    /* Klassement van het peloton, rechtsboven onder de hartjes. */
+    #hud-standings {
+      margin-top: 10px; display: inline-block; text-align: left;
+      background: rgba(13,16,23,0.55); border-radius: 10px; padding: 6px 10px;
+      font-size: 14px; font-weight: 700; min-width: 150px;
+    }
+    .st-row { display: flex; gap: 8px; padding: 1px 0; color: #dfe4ee; }
+    .st-row b { width: 16px; text-align: right; color: #9aa4b8; }
+    .st-row span { flex: 1; }
+    .st-row i { font-style: normal; color: #9aa4b8; font-size: 12px; align-self: center; }
+    .st-row.me { color: #ffd600; }
+    .st-row.me b { color: #ffd600; }
     #hud-dist {
       position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
       font-family: 'Arial Black', sans-serif; font-style: italic; font-size: 34px;
@@ -207,13 +220,14 @@
   <div id="ui">
     <div id="screen-title" class="screen">
       <div class="logo">FIETS!</div>
-      <div class="subtitle">Een oneindige rit vol Tour de France — verdeel je krachten, spring en overleef het parcours</div>
+      <div class="subtitle">Rij met het peloton mee, verdeel je krachten en kom als eerste over de streep</div>
       <div class="blink">DRUK OP ENTER OM TE STARTEN</div>
       <div class="credits">
         Harder / zachter trappen: <span class="key">W</span> <span class="key">S</span> of <span class="key">I</span> <span class="key">K</span> &nbsp;·&nbsp;
         Sturen: <span class="key">A</span> <span class="key">D</span> of <span class="key">J</span> <span class="key">L</span> &nbsp;·&nbsp;
         Op 0 W <span class="key">S</span> vasthouden = remmen<br>
         Boven je basiswattage loopt je stamina leeg — is hij op, dan moet je even rustig trappen &nbsp;·&nbsp;
+        In het wiel van een ander rij je uit de wind &nbsp;·&nbsp;
         Springen: <span class="key">SPATIE</span> &nbsp;·&nbsp; Power-up: <span class="key">F</span> &nbsp;·&nbsp;
         Camera: <span class="key">V</span> &nbsp;·&nbsp; Pauze: <span class="key">P</span> &nbsp;·&nbsp; Beeld: <span class="key">Q</span>
       </div>
@@ -234,11 +248,13 @@
           <div class="meter-label">STAMINA</div>
           <div class="meter"><i id="stamina-fill"></i></div>
         </div>
+        <div id="hud-draft" class="hidden">💨 UIT DE WIND</div>
       </div>
       <div id="hud-dist">0 m</div>
       <div id="hud-right">
         <div id="hud-hearts">❤❤❤</div>
         <div id="hud-best"></div>
+        <div id="hud-standings"></div>
       </div>
       <div id="hud-item">
         <div id="item-box"><span id="item-icon"></span></div>

@@ -1,6 +1,6 @@
 // Vermogen ↔ snelheid en stamina van een renner. GEEN three-import: puur
-// rekenwerk, in node testbaar, en later ook bruikbaar voor computer-renners
-// in een peloton (draftMul < 1 = uit de wind).
+// rekenwerk, in node testbaar; speler en computer-renners (peloton.js)
+// gebruiken dezelfde regels.
 //
 // Snelheid: m·dv/dt = P/v − helling − rolweerstand − luchtweerstand.
 // Arcade-afstelling: halve luchtweerstand en lichtere hellingen dan echt, zodat
@@ -9,7 +9,8 @@
 // renners verliezen op het vlakke (minder basiswattage).
 //
 // Stamina is een energievoorraad (J) bovenop het basiswattage: wie meer trapt
-// dan het basiswattage teert in (verschil × tijd), wie minder trapt vult bij.
+// dan het basiswattage teert in (70% van verschil × tijd), wie minder trapt
+// vult bij.
 // Leeg = uitgeput: het vermogen zakt naar 2/3 van het basiswattage (~200 W)
 // tot de voorraad weer op 30% staat.
 
@@ -26,7 +27,17 @@ export const TARGET_TAP = 20; // W per losse tik
 const POWER_RAMP = 4; // 1/s: benen volgen het gekozen vermogen in ~¼ s
 export const EXHAUST_FRAC = 2 / 3;
 export const RECOVER_FRAC = 0.3;
+const DRAIN_GAIN = 0.7; // leeglopen: 70% van het verschil boven het basiswattage
 const RECOVER_GAIN = 2.5; // bijvullen gaat sneller dan leeglopen (arcade)
+
+// Uit de wind rijden (draften): vlak achter een andere renner tot DRAFT_MAX
+// minder luchtweerstand. Afstanden zijn hart-op-hart (een fiets is ~1.7 m):
+// vol effect tot DRAFT_FULL m, daarna aflopend tot 0 op DRAFT_LEN m;
+// zijwaarts vol tot 0.35 m naast de as, 0 vanaf DRAFT_W.
+export const DRAFT_MAX = 0.35;
+const DRAFT_FULL = 2.4;
+const DRAFT_LEN = 7;
+const DRAFT_W = 0.95;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -43,19 +54,54 @@ export function riderSpec(char, bike) {
 }
 
 // Netto versnelling (m/s²) bij vermogen P (W), snelheid v (m/s) en helling
-// slope (dh/dz). dragMul schaalt rol- en luchtweerstand (sprintzone, later
-// uit de wind rijden).
-export function accel(spec, P, v, slope = 0, dragMul = 1) {
+// slope (dh/dz). dragMul schaalt rol- en luchtweerstand (sprintzone),
+// aeroMul alleen de luchtweerstand (uit de wind, zie draftFactor).
+export function accel(spec, P, v, slope = 0, dragMul = 1, aeroMul = 1) {
   const cos = 1 / Math.sqrt(1 + slope * slope);
   const grade = spec.mass * G * slope * cos * GRADE_SCALE;
   const roll = spec.mass * G * cos * spec.crr;
-  const aero = 0.5 * RHO * spec.cda * AERO_SCALE * v * Math.abs(v);
+  const aero = 0.5 * RHO * spec.cda * AERO_SCALE * v * Math.abs(v) * aeroMul;
   return (P / Math.max(v, V_MIN) - grade - (roll + aero) * dragMul) / spec.mass;
 }
 
+// Verticale startsnelheid van een sprong: harder rijden = iets hoger, bergop
+// werkt als schans. jumpMod = sprongkracht van renner × fiets.
+export function jumpVy(speed, slope, jumpMod) {
+  return (6.6 + Math.min(speed, 16) * 0.07) * jumpMod + Math.max(0, slope) * speed;
+}
+
 // Een tijdstap voor de snelheid (nooit negatief, nooit boven V_MAX).
-export function stepSpeed(spec, P, v, slope, dt, dragMul = 1) {
-  return clamp(v + accel(spec, P, v, slope, dragMul) * dt, 0, V_MAX);
+export function stepSpeed(spec, P, v, slope, dt, dragMul = 1, aeroMul = 1) {
+  return clamp(v + accel(spec, P, v, slope, dragMul, aeroMul) * dt, 0, V_MAX);
+}
+
+// Vermogen dat nodig is om snelheid v vast te houden (computer-renners).
+export function powerFor(spec, v, slope = 0, aeroMul = 1) {
+  const cos = 1 / Math.sqrt(1 + slope * slope);
+  const F = spec.mass * G * (slope * cos * GRADE_SCALE + cos * spec.crr) +
+    0.5 * RHO * spec.cda * AERO_SCALE * v * v * aeroMul;
+  return Math.max(0, F * v);
+}
+
+// Luchtweerstandsfactor (1 = vol in de wind) voor een renner die dz meter
+// achter en dx meter naast een ander rijdt.
+export function draftFactor(dz, dx) {
+  if (dz <= 1 || dz >= DRAFT_LEN) return 1; // naast elkaar: geen beschutting
+  const lat = Math.abs(dx);
+  if (lat >= DRAFT_W) return 1;
+  const fz = dz <= DRAFT_FULL ? 1 : 1 - (dz - DRAFT_FULL) / (DRAFT_LEN - DRAFT_FULL);
+  const fx = lat <= 0.35 ? 1 : 1 - (lat - 0.35) / (DRAFT_W - 0.35);
+  return 1 - DRAFT_MAX * fz * fx;
+}
+
+// Beste (laagste) factor achter een van de anderen; others: [{z, x}].
+export function bestDraft(z, x, others) {
+  let f = 1;
+  for (const o of others) {
+    const d = draftFactor(o.z - z, o.x - x);
+    if (d < f) f = d;
+  }
+  return f;
 }
 
 // Evenwichtssnelheid bij constant vermogen (bisectie) — voor tests en afstemming.
@@ -90,7 +136,11 @@ export class RiderEngine {
 
   // dW > 0 harder, < 0 zachter. Uitgeput kun je niet boven het plafond kiezen.
   adjust(dW) {
-    this.target = clamp(this.target + dW, 0, this.cap);
+    this.setTarget(this.target + dW);
+  }
+
+  setTarget(W) {
+    this.target = clamp(W, 0, this.cap);
   }
 
   // pedaling=false: freewheelen (remmen, in de lucht, val) — 0 W.
@@ -98,7 +148,7 @@ export class RiderEngine {
     const want = pedaling ? Math.min(this.target, this.cap) : 0;
     this.power += (want - this.power) * Math.min(1, dt * POWER_RAMP);
     const diff = this.spec.ftp - this.power; // > 0: bijvullen
-    this.stamina = clamp(this.stamina + (diff > 0 ? diff * RECOVER_GAIN : diff) * dt, 0, this.spec.staminaJ);
+    this.stamina = clamp(this.stamina + diff * (diff > 0 ? RECOVER_GAIN : DRAIN_GAIN) * dt, 0, this.spec.staminaJ);
     if (!this.exhausted && this.stamina <= 0) {
       this.exhausted = true;
       this.target = Math.min(this.target, this.cap);

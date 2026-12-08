@@ -291,7 +291,7 @@ export function buildBike(def) {
 export function buildRider(char, bike, anchors = null) {
   const isMtb = bike?.type === 'mtb';
   const g = new THREE.Group();
-  const number = NUMBERS[char.id] ?? KIND_NUMBERS[char.jersey] ?? 1;
+  const number = char.number ?? NUMBERS[char.id] ?? KIND_NUMBERS[char.jersey] ?? 1;
   const jersey = new THREE.MeshStandardMaterial({ map: jerseyTexture(char.jersey, number), roughness: 0.6 });
   const sleeveColor = { yellow: 0xffd600, polka: 0xffffff, green: 0x27b04b }[char.jersey] ?? 0xffffff;
   const sleeve = new THREE.MeshStandardMaterial({ color: sleeveColor, roughness: 0.6 });
@@ -447,7 +447,7 @@ export function buildRig(char, bike) {
   const g = new THREE.Group();
   // Extern GLB-model als dat er is (zie bikeModels.js), anders procedureel.
   const b = buildModelBike(bike) ?? buildBike(bike);
-  const number = NUMBERS[char.id] ?? KIND_NUMBERS[char.jersey] ?? 1;
+  const number = char.number ?? NUMBERS[char.id] ?? KIND_NUMBERS[char.jersey] ?? 1;
   const r = hasRiderModel()
     ? buildRealRider(char, bike, b.userData.anchors, number)
     : buildRider(char, bike, b.userData.anchors);

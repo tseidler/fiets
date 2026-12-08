@@ -1,7 +1,7 @@
 // node --test tests/ — vermogen, snelheid en stamina (src/physics.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { riderSpec, steadySpeed, RiderEngine, EXHAUST_FRAC, RECOVER_FRAC, V_MAX } from '../src/physics.js';
+import { riderSpec, steadySpeed, RiderEngine, EXHAUST_FRAC, RECOVER_FRAC, V_MAX, draftFactor, powerFor } from '../src/physics.js';
 import { CHARACTERS, bikeById } from '../src/data.js';
 
 const char = (id) => CHARACTERS.find((c) => c.id === id);
@@ -67,4 +67,14 @@ test('uitgeput: vermogen zakt naar 2/3 basiswattage tot er weer 30% stamina is',
   while (e.exhausted && rec < 120) { e.step(0.05); rec += 0.05; }
   assert.ok(!e.exhausted && e.staminaFrac >= RECOVER_FRAC);
   assert.ok(rec > 5 && rec < 40, `herstel duurt ${rec.toFixed(1)} s`);
+});
+
+test('uit de wind: vlak achter een ander minder luchtweerstand, ernaast niet', () => {
+  assert.ok(draftFactor(2, 0) < 0.7);
+  assert.ok(draftFactor(5, 0) > draftFactor(2, 0));
+  assert.equal(draftFactor(8, 0), 1);
+  assert.equal(draftFactor(2, 1.2), 1);
+  assert.equal(draftFactor(0.5, 0), 1); // naast elkaar
+  const s = riderSpec(char('jef'), race);
+  assert.ok(powerFor(s, 14, 0, draftFactor(2, 0)) < powerFor(s, 14, 0, 1) * 0.8);
 });

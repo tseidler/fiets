@@ -42,8 +42,17 @@ function makeTex(key, w, h, draw, repeatX = 0) {
   return t;
 }
 
-const JERSEY_BASE = { yellow: '#ffd600', polka: '#ffffff', green: '#27b04b' };
-const JERSEY_SIDE = { yellow: '#d9b000', polka: '#e2e2e6', green: '#1d8a3a' };
+// Klassementstruien van de speelbare renners + teamtruien van het peloton.
+const JERSEY_BASE = {
+  yellow: '#ffd600', polka: '#ffffff', green: '#27b04b',
+  rood: '#d62828', blauw: '#1e50c8', oranje: '#f77f00', zwart: '#23252c', turkoois: '#14b8c4',
+};
+const JERSEY_SIDE = {
+  yellow: '#d9b000', polka: '#e2e2e6', green: '#1d8a3a',
+  rood: '#a81e1e', blauw: '#163b94', oranje: '#c56500', zwart: '#3a3d46', turkoois: '#0e8a93',
+};
+// Op donkere truien witte opdruk.
+const LIGHT_PRINT = new Set(['green', 'rood', 'blauw', 'zwart']);
 
 // Trui voor de capsule-torso (r178 CapsuleGeometry: u=0.25 = borst,
 // u=0.75 = rug, cilinderdeel v≈0.30–0.70; canvas-y = (1-v)*512).
@@ -101,7 +110,7 @@ export function jerseyTexture(kind, number = 1) {
     // Sponsortekst op de borst, binnen u=0.25±0.12 en v 0.30–0.68.
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillStyle = kind === 'green' ? '#ffffff' : '#14161c';
+    g.fillStyle = LIGHT_PRINT.has(kind) ? '#ffffff' : '#14161c';
     g.font = '900 44px "Arial Black", Arial, sans-serif';
     g.fillText('FIETS!', 128, 218, 116);
     g.font = '700 19px Arial, sans-serif';
@@ -131,7 +140,7 @@ const rjY = (h) => (1 - (h + 0.105) / 0.7) * RJ;
 
 export function riderJerseyTexture(kind) {
   const t = makeTex(`rjersey3:${kind}`, RJ, RJ, (g) => {
-    const dark = kind === 'green' ? '#ffffff' : '#14161c';
+    const dark = LIGHT_PRINT.has(kind) ? '#ffffff' : '#14161c';
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, RJ, RJ);
     // zijpanelen onder de armen, met platte naden

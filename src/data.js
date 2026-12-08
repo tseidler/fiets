@@ -7,6 +7,7 @@
 export const CHARACTERS = [
   {
     id: 'jef',
+    style: 'allround',
     name: 'Jef',
     title: 'De Kapitein',
     jersey: 'yellow',
@@ -19,6 +20,7 @@ export const CHARACTERS = [
   },
   {
     id: 'pien',
+    style: 'klimmer',
     name: 'Pien',
     title: 'De Klimgeit',
     jersey: 'polka',
@@ -31,6 +33,7 @@ export const CHARACTERS = [
   },
   {
     id: 'bram',
+    style: 'sprinter',
     name: 'Bram',
     title: 'De Sprinter',
     jersey: 'green',
@@ -41,6 +44,18 @@ export const CHARACTERS = [
     stats: { Vermogen: 5, Klimmen: 2, Sprint: 5, Sprong: 2 },
     previewBike: 'forest',
   },
+];
+
+// Computer-renners in het peloton (naast de twee renners die je niet koos).
+// Zelfde profielvelden als CHARACTERS; style stuurt hun koersgedrag
+// (peloton.js): klimmer valt bergop aan, sprinter wacht op de finale,
+// rouleur rijdt graag op kop.
+export const BOTS = [
+  { id: 'lotte', name: 'Lotte', jersey: 'rood', number: 21, style: 'klimmer', mass: 56, ftp: 255, sprint: 680, stamina: 15, cda: 0.25, jump: 1.1, skin: 0xf1c27d, helmet: 0xd62828 },
+  { id: 'mo', name: 'Mo', jersey: 'blauw', number: 34, style: 'rouleur', mass: 75, ftp: 310, sprint: 840, stamina: 20, cda: 0.3, jump: 1.0, skin: 0x8d5524, helmet: 0xffffff },
+  { id: 'sven', name: 'Sven', jersey: 'oranje', number: 47, style: 'sprinter', mass: 82, ftp: 320, sprint: 980, stamina: 21, cda: 0.32, jump: 0.95, skin: 0xe0ac69, helmet: 0xf77f00 },
+  { id: 'fleur', name: 'Fleur', jersey: 'turkoois', number: 62, style: 'klimmer', mass: 62, ftp: 275, sprint: 760, stamina: 17, cda: 0.27, jump: 1.08, skin: 0xc68642, helmet: 0x14b8c4 },
+  { id: 'kees', name: 'Kees', jersey: 'zwart', number: 75, style: 'rouleur', mass: 78, ftp: 325, sprint: 820, stamina: 22, cda: 0.31, jump: 0.95, skin: 0xffdbac, helmet: 0x23252c },
 ];
 
 // Fietsmodellen (public/models/bikes/<id>.glb, gebouwd met

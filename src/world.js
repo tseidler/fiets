@@ -696,7 +696,7 @@ class Obstacles {
     this.scene.add(obj);
     // t0: spawn-tijd voor de geanimeerde obstakels (eendjes, bananenpak);
     // pooled hergebruik herstart zo vanzelf hun act.
-    this.active.push({ id, obj, z, xa, xb, h: def.h, d: def.d, pave: !!def.pave, counted: false, oy, t0: time });
+    this.active.push({ id, obj, z, xa, xb, lat: def.lat, h: def.h, d: def.d, pave: !!def.pave, counted: false, oy, t0: time });
     return def;
   }
 
