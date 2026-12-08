@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Powerups } from './powerups.js';
 import { cloneDecor, decorTemplates, mergeStatic } from './envModels.js';
+import { GrassField } from './grass.js';
 
 export const ROAD_W = 7;
 
@@ -424,6 +425,55 @@ function barrierTexture() {
     g.textBaseline = 'middle';
     g.fillText('ALLEZ !', w / 2, h / 2 + 2);
   });
+}
+
+// Grindberm: grijs-beige steentjes, tegel = 2 m (repeat in makeShoulder).
+function gravelTexture() {
+  return canvasTexture(256, 256, (g, w, h) => {
+    g.fillStyle = '#8d8676';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) {
+      const x = Math.random() * w, y = Math.random() * h;
+      const r = 0.8 + Math.random() * 2.6;
+      const v = 95 + Math.random() * 95;
+      g.fillStyle = `rgb(${v + 12},${v + 6},${v - 8})`;
+      g.beginPath();
+      g.ellipse(x, y, r, r * (0.6 + Math.random() * 0.4), Math.random() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+}
+
+// Fans kalken namen en aanmoedigingen op het asfalt van de cols.
+const ROAD_TEXTS = ['ALLEZ JEF', 'PIEN !!', 'BRAM', 'ALLEZ ALLEZ', 'VAS-Y !', 'TERRY', 'CHAPEAU', 'FORZA', 'GO GO GO', 'TOUR ♥'];
+function roadTextTexture(text) {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  const col = Math.random() < 0.7 ? '#f4f1e6' : Math.random() < 0.5 ? '#ffd83a' : '#e8473c';
+  g.fillStyle = col;
+  g.font = 'bold 170px "Arial Black", Impact, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.save();
+  g.translate(512, 132);
+  g.rotate((Math.random() - 0.5) * 0.08);
+  g.fillText(text, 0, 0);
+  g.restore();
+  // verfstructuur: uitgesleten plekken (gaatjes in de alpha)
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 900; i++) {
+    g.globalAlpha = Math.random() * 0.6;
+    g.beginPath();
+    g.arc(Math.random() * 1024, Math.random() * 256, Math.random() * 5, 0, Math.PI * 2);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
 }
 
 // Verplaatst een vaste set objecten steeds vooruit zodra de speler ze passeert.
@@ -910,9 +960,55 @@ export class World {
       mesh.position.z = z + 30;
       this.refillChunk(mesh);
     };
-    this.roadChunks = new Scroller(scene, 9, 60, () => this.makeChunk(ROAD_W, 60, roadMat, 0.02, false, true), placeChunk, -120);
-    // 6 km breed: met de verre nevel zie je anders de rand van de wereld.
-    this.grassChunks = new Scroller(scene, 9, 60, () => this.makeChunk(6000, 30, grassMat, 0, true, false), placeChunk, -120);
+    this.roadChunks = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W, 60, roadMat, 0.02, false, true), placeChunk, -120);
+    // Grindberm: 1.2 m aan weerszijden, net onder het asfalt (dat ligt erop).
+    const gravel = gravelTexture();
+    gravel.wrapS = gravel.wrapT = THREE.RepeatWrapping;
+    gravel.repeat.set((ROAD_W + 2.4) / 2, 4);
+    this.shoulderMat = new THREE.MeshStandardMaterial({ map: gravel, roughness: 1 });
+    this.shoulders = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W + 2.4, 60, this.shoulderMat, 0.012, false, true), placeChunk, -120);
+
+    // Op het asfalt gekalkte teksten: op klimmen en in publiekszones.
+    this.roadTexts = new Scroller(scene, 6, 70,
+      () => {
+        const mat = new THREE.MeshStandardMaterial({
+          transparent: true, depthWrite: false, roughness: 0.8,
+          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        });
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.15).rotateX(-Math.PI / 2).rotateY(Math.PI), mat);
+        plane.receiveShadow = true;
+        const g = new THREE.Group();
+        g.rotation.order = 'YXZ';
+        g.add(plane);
+        g.userData.mat = mat;
+        return g;
+      },
+      (obj, z) => {
+        const zf = z + rand(-20, 20);
+        const climb = this.terrain.slopeAt(zf) > 0.035;
+        obj.visible = climb || this.course.zoneAt(zf).type === 'publiek';
+        if (obj.visible) {
+          const m = obj.userData.mat;
+          if (m.map) m.map.dispose();
+          m.map = roadTextTexture(pick(ROAD_TEXTS));
+          m.needsUpdate = true;
+        }
+        const lane = rand(-1.4, 1.4);
+        obj.position.set(this.terrain.curveAt(zf) + lane, this.terrain.heightAt(zf) + 0.024, zf);
+        obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(zf)) + rand(-0.08, 0.08);
+        obj.rotation.x = -Math.atan(this.terrain.slopeAt(zf));
+      },
+      40
+    );
+    // Maaiveld: 6 km breed raster dat de bochten volgt en buiten de decorzone
+    // oploopt in heuvels (terrain.groundHeight). Zonder dat zag je met de
+    // verre nevel de rand van de wereld, of een biljartlaken tot de horizon.
+    this.grassChunks = new Scroller(scene, 27, 60, () => this.makeGroundChunk(grassMat), placeChunk, -120);
+    // Horizonrok: één grote vlakte ver onder het raster, voor alles voorbij
+    // het laatste grondstuk (zit daar al grotendeels in de nevel).
+    this.skirt = new THREE.Mesh(new THREE.PlaneGeometry(24000, 24000).rotateX(-Math.PI / 2), grassMat);
+    this.skirt.receiveShadow = false;
+    scene.add(this.skirt);
 
     this.buildMountains();
     this.buildClouds();
@@ -1021,19 +1117,8 @@ export class World {
       }
     );
 
-    // Hoog berm-gras: instanced pollen vlak langs de wegrand. De patch is
-    // 8 m lang en draait met de bocht mee, anders steken de uiteinden bij
-    // een krappe bocht de weg op.
-    this.grassTufts = new Scroller(scene, 10, 32,
-      () => this.makeGrassTuft(),
-      (obj, z) => {
-        const zf = z + rand(-8, 8);
-        const side = rand(0, 1) < 0.5 ? -1 : 1;
-        obj.position.set(side * rand(4.7, 6.5) + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - 0.02, zf);
-        obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(zf));
-        obj.rotation.x = -Math.atan(this.terrain.slopeAt(zf));
-      }
-    );
+    // 3D-gras met wind langs de weg (grass.js); vervangt de oude kegelpollen.
+    this.grass = new GrassField(scene, terrain, rand);
 
     // Gebouwen: tien types uit buildings.glb (vakwerkhuizen, kerk, mairie,
     // hoekpand met café, stadsmuur, chalet, mas, weerstation...). Ook hier
@@ -1277,8 +1362,71 @@ export class World {
     return mesh;
   }
 
+  // Grondraster: kolommen op vaste afstand van de wegas (dicht bij de weg
+  // fijn, verder weg grof), 31 rijen over 60 m.
+  makeGroundChunk(mat) {
+    const near = [];
+    for (let x = -44; x <= 44; x += 4) near.push(x);
+    const far = [58, 76, 100, 132, 175, 230, 300, 390, 510, 660, 860, 1120, 1450, 1900, 2500, 3000];
+    const cols = [...far.map((x) => -x).reverse(), ...near, ...far];
+    const rows = 31;
+    const nc = cols.length;
+    const pos = new Float32Array(nc * rows * 3);
+    const uv = new Float32Array(nc * rows * 2);
+    const idx = [];
+    for (let r = 0; r < rows - 1; r++) {
+      for (let c = 0; c < nc - 1; c++) {
+        const a = r * nc + c, b = a + 1, d = a + nc, e = d + 1;
+        idx.push(a, d, b, b, d, e);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nc * rows * 3), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.ground = { cols, rows };
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  refillGround(mesh) {
+    const { cols, rows } = mesh.userData.ground;
+    const g = mesh.geometry;
+    const pos = g.attributes.position;
+    const uv = g.attributes.uv;
+    const nc = cols.length;
+    for (let r = 0; r < rows; r++) {
+      const lz = -30 + (60 * r) / (rows - 1);
+      const wz = mesh.position.z + lz;
+      const cx = this.terrain.curveAt(wz);
+      for (let c = 0; c < nc; c++) {
+        const wx = cols[c] + cx;
+        const i = r * nc + c;
+        pos.setXYZ(i, wx, this.terrain.groundHeight(wx, wz), lz);
+        uv.setXY(i, wx / 8, wz / 8); // wereld-verankerd: 1 tile = 8 m
+      }
+    }
+    // Analytische normalen (centrale differenties op groundHeight): naadloos
+    // over chunkgrenzen heen, anders zie je elke 60 m een lichtrand.
+    const nor = g.attributes.normal;
+    const e = 1.0;
+    const tg = this.terrain;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = mesh.position.z + pos.getZ(i);
+      const hx = tg.groundHeight(x + e, z) - tg.groundHeight(x - e, z);
+      const hz = tg.groundHeight(x, z + e) - tg.groundHeight(x, z - e);
+      const inv = 1 / Math.hypot(hx, 2 * e, hz);
+      nor.setXYZ(i, -hx * inv, 2 * e * inv, -hz * inv);
+    }
+    pos.needsUpdate = uv.needsUpdate = nor.needsUpdate = true;
+    g.computeBoundingSphere();
+  }
+
   // Alleen bij (her)plaatsing van een chunk — geen hot-loop werk.
   refillChunk(mesh) {
+    if (mesh.userData.ground) { this.refillGround(mesh); return; }
     const g = mesh.geometry;
     const pos = g.attributes.position;
     const nor = g.attributes.normal;
@@ -1796,34 +1944,6 @@ export class World {
     return g;
   }
 
-  // Pol hoog gras: instanced kegeltjes in gemengde groentinten, geen schaduw.
-  makeGrassTuft() {
-    const n = 70;
-    const geo = new THREE.ConeGeometry(0.035, 0.3, 4);
-    geo.translate(0, 0.15, 0);
-    const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 1 }), n);
-    const mtx = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const v = new THREE.Vector3();
-    const sc = new THREE.Vector3();
-    const col = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      e.set(this.rand(-0.18, 0.18), this.rand(0, Math.PI), this.rand(-0.18, 0.18));
-      q.setFromEuler(e);
-      v.set(this.rand(-1.4, 1.4), 0, this.rand(-4, 4));
-      sc.set(1, this.rand(0.7, 1.6), 1);
-      mtx.compose(v, q, sc);
-      m.setMatrixAt(i, mtx);
-      m.setColorAt(i, col.setHSL(0.26 + this.rand(-0.03, 0.05), 0.55, 0.3 + this.rand(0, 0.15)));
-    }
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    m.castShadow = false;
-    m.rotation.order = 'YXZ'; // eerst de bocht in, dan de helling volgen
-    return m;
-  }
-
   // Foodtruck: frietkraam met loket, luifelklep, toonbank en een reuzenfriet
   // op het dak (loket aan de +x-kant; de placeFn draait hem naar de weg).
   makeFoodTruck() {
@@ -2037,6 +2157,7 @@ export class World {
     // niet ineens laag hangen.
     const curve = this.terrain.curveAt(playerZ);
     this.mountains.position.set(curve, 0, playerZ);
+    this.skirt.position.set(curve, this.terrain.heightAt(playerZ) - 45, playerZ);
     this.clouds.position.set(curve * 0.6, this.terrain.heightAt(playerZ) * 0.5, playerZ);
     for (const cl of this.clouds.children) {
       cl.position.x += cl.userData.drift * dt;
@@ -2074,13 +2195,15 @@ export class World {
       }
     }
     this.roadChunks.update(playerZ, 80);
+    this.shoulders.update(playerZ, 80);
+    this.roadTexts.update(playerZ, 30);
     this.grassChunks.update(playerZ, 80);
     this.trees.update(playerZ, 45);
     this.shrubs.update(playerZ, 40);
     this.sunflowers.update(playerZ, 60);
     this.spectators.update(playerZ);
     this.hedges.update(playerZ, 20);
-    this.grassTufts.update(playerZ, 50);
+    this.grass.update(playerZ, time);
     this.houses.update(playerZ, 60);
     this.vehicles.update(playerZ, 50);
     // 200 m: dekt het banner-snap-venster (tot 176 m vóór de raster-z), anders

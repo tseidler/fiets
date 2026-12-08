@@ -103,6 +103,7 @@ export class Race {
     this.scene.background = null;
     this.scene.fog = new THREE.FogExp2(this.skyFx.horizon, amb.haze);
     this.post = new PostFX(renderer, this.scene, this.camera, this.skyFx.grade);
+    this.world.grass.setVisible(this.post.quality === 'hoog');
     this.rig = buildRig(char, bike);
     // Voertuig-conventie: eerst yaw (bocht), dan pitch (helling), dan roll
     // (leunen in de bocht) — elk in het frame van de vorige.
@@ -187,6 +188,7 @@ export class Race {
     if (e.code === 'KeyP') { this.paused = !this.paused; this.toast(this.paused ? 'PAUZE' : 'Verder!', 900); return; }
     if (e.code === 'KeyQ') {
       const q = this.post.toggleQuality();
+      this.world.grass.setVisible(q === 'hoog');
       this.toast(q === 'hoog' ? 'Beeld: HOOG' : 'Beeld: LAAG', 900);
       return;
     }

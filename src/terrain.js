@@ -59,12 +59,48 @@ const DETAIL_OCTAVES = [
 ];
 const RAMP_D = [150, 300]; // detail fade-in na de vlakke start
 
+// Heuvels naast de weg (zie groundHeight): hellingsbudget per octaaf.
+const HILL_OCTAVES = [
+  { lambda: 950, s: 0.12 },
+  { lambda: 520, s: 0.1 },
+  { lambda: 300, s: 0.08 },
+  { lambda: 160, s: 0.06 },
+  { lambda: 85, s: 0.035 },
+];
+const FLAT_IN = 32; // tot hier vlak met de weg (decorzone)
+const FLAT_OUT = 140; // vanaf hier volle heuvels
+
 export class Terrain {
   constructor(rng = new RNG((Math.random() * 2 ** 32) >>> 0), profile = null) {
     this.octaves = makeOctaves(rng, OCTAVES);
     this.curveOctaves = makeOctaves(rng, CURVE_OCTAVES);
     this.profile = profile;
     this.detail = profile ? makeOctaves(rng, DETAIL_OCTAVES) : null;
+    // Landschap naast de weg: 2D-golven in willekeurige richtingen. Pas na
+    // alle bestaande trekkingen, zodat parcours en bochten per seed gelijk
+    // blijven.
+    this.hills = HILL_OCTAVES.map(({ lambda, s }) => {
+      const l = lambda * (0.85 + rng.next() * 0.3);
+      const k = (2 * Math.PI) / l;
+      const th = rng.next() * Math.PI * 2;
+      return { kx: k * Math.cos(th), kz: k * Math.sin(th), a: s / k, phi: rng.next() * Math.PI * 2 };
+    });
+  }
+
+  // Maaiveld op wereldpositie (x, z). Tot FLAT_IN m van de wegas ligt het
+  // gelijk met de weg (daar staat al het decor); daarbuiten loopt het
+  // geleidelijk op in heuvels en dalen, verder weg steeds forser.
+  groundHeight(x, z) {
+    const base = this.heightAt(z);
+    const d = Math.abs(x - this.curveAt(z));
+    const w = smoothstep(FLAT_IN, FLAT_OUT, d);
+    if (w <= 0) return base;
+    let h = 0;
+    for (const o of this.hills) h += o.a * Math.sin(o.kx * x + o.kz * z + o.phi);
+    // verder weg forsere heuvels; altijd iets omhoog zodat de horizon geen
+    // vlakke rand heeft en dalen niet onder de weg wegduiken
+    const grow = 0.6 + 1.6 * smoothstep(150, 1400, d);
+    return base + w * (h * grow + 8 * grow);
   }
 
   // Hoogte in meters; exact 0 voor z <= 100 (vlakke start) en alle z < 0.

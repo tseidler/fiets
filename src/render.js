@@ -150,6 +150,22 @@ export class PostFX {
     this.gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 16 });
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
     this.gtao.blendIntensity = 0.9;
+    // GTAO tekent een normaal/diepte-pass met een vervangend (ondoorzichtig)
+    // materiaal: rook-sprites, transparante en alpha-geteste vlakken (bladeren,
+    // weg-teksten) en de lucht zouden daarin als massieve vormen verschijnen en
+    // zwarte schaduwvlekken geven. Die laten we er dus buiten.
+    const gtao = this.gtao;
+    gtao._overrideVisibility = function () {
+      const cache = this._visibilityCache;
+      this.scene.traverse((o) => {
+        cache.set(o, o.visible);
+        const m = o.material;
+        if (o.isPoints || o.isLine || o.isSprite || o.isSky ||
+          (m && !Array.isArray(m) && (m.transparent || m.alphaTest > 0 || m.depthWrite === false))) {
+          o.visible = false;
+        }
+      });
+    };
     this.composer.addPass(this.gtao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.22, 0.6, 0.92);
     this.composer.addPass(this.bloom);
