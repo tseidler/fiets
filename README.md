@@ -15,7 +15,8 @@ Open daarna http://localhost:5173 in Chrome.
 
 | Toets | Actie |
 |---|---|
-| **R** / **U** (afwisselend) | Trappen — hoe sneller je afwisselt, hoe harder je gaat |
+| *(vanzelf)* | De renner trapt automatisch door tot zijn topsnelheid; bergop gaat het trager |
+| **J** (vasthouden) | Remmen |
 | **Spatie** | Springen over obstakels |
 | **V** | Wissel camerastandpunt (veraf / dichtbij / zijkant / zijkant dichtbij) |
 | **P** | Pauze |

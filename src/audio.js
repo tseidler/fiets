@@ -50,8 +50,36 @@ class SFX {
     src.start(t);
   }
 
-  pedal(alt) { this.tone(alt ? 660 : 570, 0.045, 'triangle', 0.45); }
-  badPedal() { this.tone(180, 0.08, 'sawtooth', 0.25); }
+  // Heel zacht remgepiep: twee hoge sinussen met een licht trillende toon,
+  // zacht ingezet en in ~0.7 s weggestorven.
+  brake() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.03, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+    g.connect(this.master);
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    lfo.frequency.value = 7;
+    lfoGain.gain.value = 22;
+    lfo.connect(lfoGain);
+    for (const [f, v] of [[2380, 1], [3570, 0.35]]) {
+      const o = this.ctx.createOscillator();
+      const og = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.linearRampToValueAtTime(f * 0.94, t + 0.75);
+      lfoGain.connect(o.frequency);
+      og.gain.value = v;
+      o.connect(og).connect(g);
+      o.start(t);
+      o.stop(t + 0.8);
+    }
+    lfo.start(t);
+    lfo.stop(t + 0.8);
+  }
   jump() { this.tone(300, 0.28, 'sine', 0.8, 760); }
   land() { this.noise(0.12, 0.5, 320); }
   crash() { this.noise(0.55, 1, 900); this.tone(190, 0.5, 'sawtooth', 0.6, 70); }

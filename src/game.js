@@ -1,5 +1,5 @@
-// De race zelf: trappen met R/U (of J vasthouden), springen met spatie,
-// obstakels ontwijken.
+// De race zelf: de renner trapt vanzelf, J vasthouden = remmen, springen
+// met spatie, obstakels ontwijken.
 import * as THREE from 'three';
 import { World, ZONES, AMBIANCES } from './world.js';
 import { Terrain } from './terrain.js';
@@ -11,11 +11,12 @@ import { sfx } from './audio.js';
 
 const GRAVITY = 22;
 const SLOPE_ACCEL = 9.0; // helling↔snelheid-koppeling (apart houden voor playtests)
-// Auto-trappen (J vasthouden): CONTINUE acceleratie met hetzelfde gemiddelde
-// vermogen als één pedaalslag per 0.28 s. Geen discrete snelheidspulsen, dus
-// geen schokkend beeld (FOV en camera-lerp volgen de snelheid). Evenwicht
-// ~14 m/s: bewust onder de top, zodat R/U-mashen blijft lonen.
+// Auto-trappen: continue acceleratie (vermogen van één pedaalslag per 0.28 s)
+// die de rol- en luchtweerstand compenseert, zodat de renner op het vlakke
+// precies naar zijn topsnelheid toe kruipt. Bergop wint de helling het deels.
+// J vasthouden = remmen (en freewheelen: de benen staan stil).
 const AUTO_PEDAL_INTERVAL = 0.28;
+const BRAKE_DECEL = 6.5; // m/s² — stevig, maar geen salto over het stuur
 // Power-ups (zie powerups.js). BOOST: top ×2 gedurende 5 s. FEATHER: 1.5×
 // spronghoogte (hoogte ~ vy², dus vy × √1.5) gedurende 10 s, met vy-cap zodat
 // je niet uit beeld springt. STAR: 10 s onkwetsbaar met aura. Activeren: F.
@@ -108,9 +109,7 @@ export class Race {
     this.maxSpeed = 0;
     this.hearts = 3;
     this.jumpsCleared = 0;
-    this.lastKey = null;
     this.jHeld = false;
-    this._autoHalf = 0;
     this.rideTime = 0;
     this.pedalPhase = 0;
     this.pedalTarget = 0;
@@ -145,7 +144,7 @@ export class Race {
     this.hud = {
       root: el('hud'), speed: el('speed-num'), dist: el('hud-dist'),
       hearts: el('hud-hearts'), best: el('hud-best'),
-      keyE: el('key-e'), keyR: el('key-r'),
+      keyJ: el('key-j'),
       countdown: el('countdown'), toast: el('toast'), flash: el('flash'),
       item: el('hud-item'), itemIcon: el('item-icon'), itemFx: el('item-fx'),
     };
@@ -154,13 +153,13 @@ export class Race {
     this.updateHearts();
     this.updateItemSlot();
     this.hud.itemFx.textContent = '';
-    this.setExpectedKey('r');
 
     this._onKey = (e) => this.onKey(e);
     window.addEventListener('keydown', this._onKey);
     // J-vasthouden bijhouden; blur als vangnet (keyup mist bij tab-wissel).
-    this._onKeyUp = (e) => { if (e.code === 'KeyJ') this.jHeld = false; };
-    this._onBlur = () => { this.jHeld = false; };
+    const releaseJ = () => { this.jHeld = false; this.hud.keyJ.classList.remove('next'); };
+    this._onKeyUp = (e) => { if (e.code === 'KeyJ') releaseJ(); };
+    this._onBlur = releaseJ;
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
   }
@@ -178,22 +177,18 @@ export class Race {
       this.toast(['Camera: VERAF', 'Camera: DICHTBIJ', 'Camera: ZIJKANT', 'Camera: ZIJKANT DICHTBIJ'][this.camMode], 900);
       return;
     }
-    // J vasthouden = blijven trappen; mag óók tijdens countdown/pauze alvast
-    // ingedrukt worden — de update-loop bewaakt wanneer er echt kracht komt.
-    if (e.code === 'KeyJ') { this.jHeld = true; return; }
+    // J vasthouden = remmen; mag óók tijdens countdown/pauze al ingedrukt
+    // worden — de update-loop bewaakt wanneer het echt remt.
+    if (e.code === 'KeyJ') {
+      this.jHeld = true;
+      this.hud.keyJ.classList.add('next');
+      if (this.phase === 'riding' && this.speed > 3) sfx.brake();
+      return;
+    }
     if (this.phase !== 'riding' || this.crashed || this.paused) return;
 
     if (e.code === 'KeyF') { this.useItem(); return; }
-    if (e.code === 'KeyR' || e.code === 'KeyU') {
-      const key = e.code === 'KeyR' ? 'r' : 'u';
-      if (key !== this.lastKey) {
-        this.pedalStroke(key);
-      } else {
-        // Zelfde toets twee keer: bijna geen kracht
-        this.speed += this.power * 0.1 * Math.max(0.15, 1 - this.speed / this.effTop);
-        sfx.badPedal();
-      }
-    } else if (e.code === 'Space' && this.grounded) {
+    if (e.code === 'Space' && this.grounded) {
       this.grounded = false;
       // Bergop werkt als schans; bergaf geen aftrek (obstakels blijven haalbaar).
       const s = this.terrain.slopeAt(this.z);
@@ -205,26 +200,9 @@ export class Race {
     }
   }
 
-  // Volle pedaalslag bij goed afwisselend R/U-werk (J-modus accelereert
-  // continu in update() en komt hier niet).
   // Effectieve topsnelheid: paddestoel-boost verdubbelt hem tijdelijk.
   get effTop() {
     return this.boostT > 0 ? this.top * 2 : this.top;
-  }
-
-  pedalStroke(key) {
-    // Boven effTop (uitrazende boost) geeft trappen niets; nooit terugklemmen.
-    const cap = this.effTop;
-    if (this.speed < cap) this.speed = Math.min(cap, this.speed + this.power * Math.max(0.15, 1 - this.speed / cap));
-    this.pedalTarget += Math.PI;
-    sfx.pedal(key === 'r');
-    this.lastKey = key;
-    this.setExpectedKey(key === 'r' ? 'u' : 'r');
-  }
-
-  setExpectedKey(next) {
-    this.hud.keyE.classList.toggle('next', next === 'r');
-    this.hud.keyR.classList.toggle('next', next === 'u');
   }
 
   updateHearts() {
@@ -344,28 +322,24 @@ export class Race {
     }
 
     if (this.phase === 'riding' && !this.crashed) {
-      // Auto-trappen: continue acceleratie (zelfde gemiddelde vermogen als
-      // discrete slagen, maar zonder pulsen). De cranks draaien vloeiend mee,
-      // iets sneller naarmate je harder rijdt; het HUD-tikje en de R/U-chips
-      // wisselen per halve omwenteling.
+      // Auto-trappen (zolang er niet geremd wordt): continue acceleratie die
+      // ook de weerstand compenseert, dus evenwicht = topsnelheid op het vlak.
+      // De cranks draaien vloeiend mee, sneller naarmate je harder rijdt.
+      // Remmen: vaste vertraging, benen staan stil (freewheelen).
+      const cap = this.effTop;
       if (this.jHeld) {
-        const cap = this.effTop;
-        if (this.speed < cap) {
-          this.speed = Math.min(
-            cap,
-            this.speed + (this.power / AUTO_PEDAL_INTERVAL) * Math.max(0.15, 1 - this.speed / cap) * dt
-          );
-        }
+        this.speed = Math.max(0, this.speed - BRAKE_DECEL * dt);
+      } else if (this.speed < cap) {
+        const zn0 = this.world.course.zoneAt(this.z);
+        const drag = (0.35 + 0.05 * this.speed) * (zn0.fx.drag || 1);
+        this.speed = Math.min(
+          cap,
+          this.speed + (drag + (this.power / AUTO_PEDAL_INTERVAL) * (1 - this.speed / cap)) * dt
+        );
+      }
+      if (!this.jHeld && this.speed > 0.5) {
         const cadence = 0.55 + 0.65 * Math.min(1.25, this.speed / this.top);
         this.pedalTarget += (Math.PI / AUTO_PEDAL_INTERVAL) * cadence * dt;
-        const half = Math.floor(this.pedalTarget / Math.PI);
-        if (half !== this._autoHalf) {
-          this._autoHalf = half;
-          const key = this.lastKey === 'r' ? 'u' : 'r';
-          sfx.pedal(key === 'r');
-          this.lastKey = key;
-          this.setExpectedKey(key === 'r' ? 'u' : 'r');
-        }
       }
       // Zone-check: toast bij binnenrijden van een speciale zone
       const zn = this.world.course.zoneAt(this.z);
