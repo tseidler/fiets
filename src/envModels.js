@@ -46,7 +46,7 @@ function addDetail(mat, cfg) {
   if (mat.userData.detail || mat.alphaTest > 0 || mat.transparent) return;
   // Getextureerde materialen hebben hun eigen structuur: alleen nog wat
   // grootschalige variatie en vuil, geen extra korrel of bobbels.
-  if (mat.map) cfg = { amp: cfg.amp * 0.35, bump: 0, grime: cfg.grime };
+  if (mat.map) cfg = { amp: cfg.amp * 0.3, bump: 0, grime: cfg.grime * 0.3 }; // vuil zit al in de vertexkleur
   mat.userData.detail = true;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uAmp = { value: cfg.amp };

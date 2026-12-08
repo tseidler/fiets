@@ -3822,7 +3822,7 @@ void main() {
     vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
                mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-  }`,pu={buildings:{amp:1,bump:.012,grime:1},vehicles:{amp:.45,bump:.004,grime:.6},spectators:{amp:.18,bump:0,grime:0},spectators_lo:{amp:.18,bump:0,grime:0},props:{amp:.25,bump:.002,grime:.3}};function iy(s,e){s.userData.detail||s.alphaTest>0||s.transparent||(s.map&&(e={amp:e.amp*.35,bump:0,grime:e.grime}),s.userData.detail=!0,s.onBeforeCompile=t=>{t.uniforms.uAmp={value:e.amp},t.uniforms.uBump={value:e.bump},t.uniforms.uGrime={value:e.grime},t.vertexShader=t.vertexShader.replace("#include <common>",`#include <common>
+  }`,pu={buildings:{amp:1,bump:.012,grime:1},vehicles:{amp:.45,bump:.004,grime:.6},spectators:{amp:.18,bump:0,grime:0},spectators_lo:{amp:.18,bump:0,grime:0},props:{amp:.25,bump:.002,grime:.3}};function iy(s,e){s.userData.detail||s.alphaTest>0||s.transparent||(s.map&&(e={amp:e.amp*.3,bump:0,grime:e.grime*.3}),s.userData.detail=!0,s.onBeforeCompile=t=>{t.uniforms.uAmp={value:e.amp},t.uniforms.uBump={value:e.bump},t.uniforms.uGrime={value:e.grime},t.vertexShader=t.vertexShader.replace("#include <common>",`#include <common>
 varying vec3 vDW; varying float vDLY;`).replace("#include <begin_vertex>",`#include <begin_vertex>
 vDLY = transformed.y;
 vDW = (modelMatrix * vec4(transformed, 1.0)).xyz;`),t.fragmentShader=t.fragmentShader.replace("#include <common>",`#include <common>
