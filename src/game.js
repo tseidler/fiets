@@ -4,13 +4,13 @@
 import * as THREE from 'three';
 import { ZONES } from './world.js';
 import { Environment, pickAmbiance } from './environment.js';
-import { riderSpec, RiderEngine, stepSpeed, jumpVy, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
+import { riderSpec, RiderEngine, stepSpeed, jumpVy, powerFor, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
 import { Terrain } from './terrain.js';
 import { RNG } from './rng.js';
 import { buildRig } from './models.js';
 import { PU_DEFS } from './powerups.js';
 import { DustFX } from './fx.js';
-import { Peloton, poseRider } from './peloton.js';
+import { Peloton, poseRider, ROLL_SPEED } from './peloton.js';
 import { sfx } from './audio.js';
 
 const GRAVITY = 22;
@@ -100,7 +100,9 @@ export class Race {
     this.y = this.terrain.heightAt(this.z);
     this.vy = 0;
     this.grounded = true;
-    this.speed = 0;
+    // Rollende start: tijdens het aftellen rijdt iedereen al ~32 km/u.
+    this.speed = ROLL_SPEED;
+    this.engine.power = powerFor(this.spec, ROLL_SPEED);
     this.maxSpeed = 0;
     this.x = 0; // zijwaartse positie t.o.v. de wegas (+x = links)
     this.vx = 0;
@@ -155,6 +157,7 @@ export class Race {
     this.updateItemSlot();
     this.hud.itemFx.textContent = '';
     this._hudPw = this._hudSt = -1;
+    this.toast('DÉPART LANCÉ — rollende start', 2400);
 
     this._onKey = (e) => this.onKey(e);
     window.addEventListener('keydown', this._onKey);
@@ -323,6 +326,13 @@ export class Race {
         c.classList.add('hidden');
         this.phase = 'riding';
         if (this.stage) this.toast(`ÉTAPE : ${this.stage.name}`, 2600);
+      }
+      // Rollende start: in formatie mee met het peloton (peloton.js), de
+      // koers gaat pas bij ALLEZ los. Na de overgang rijdt het blok hieronder.
+      if (this.phase === 'countdown') {
+        this.z += ROLL_SPEED * dt;
+        this.y = this.terrain.heightAt(this.z);
+        this.pedalTarget += (Math.PI / PEDAL_STROKE) * (0.55 + 0.65 * ROLL_SPEED / REF_SPEED) * dt;
       }
     }
     if (this.phase === 'riding') this.rideTime += dt; // incl. crash-tijd: straf telt mee

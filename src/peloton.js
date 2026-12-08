@@ -4,7 +4,7 @@
 // valpartijen, uit-de-wind-rijden, duwen bij contact en het klassement.
 import { CHARACTERS, BOTS, BIKES } from './data.js';
 import { buildRig } from './models.js';
-import { riderSpec, RiderEngine, stepSpeed, jumpVy, bestDraft } from './physics.js';
+import { riderSpec, RiderEngine, stepSpeed, jumpVy, bestDraft, powerFor } from './physics.js';
 import { newBrain, decide, BOT_STEER } from './botBrain.js';
 
 const GRAVITY = 22; // zelfde als game.js
@@ -14,6 +14,9 @@ const REF_SPEED = 14;
 const CONTACT_DZ = 1.8; // m hart-op-hart: fietsen overlappen
 const CONTACT_DX = 0.8; // m zijwaarts: schouder aan schouder (stuur ≈ 0.45 m)
 const RIDER_HW = 0.3;
+// Rollende start: tijdens het aftellen rijdt het hele peloton al in
+// formatie met deze snelheid (m/s, ~32 km/u); bij ALLEZ gaat de koers los.
+export const ROLL_SPEED = 9;
 
 // Rijhouding van een rig: yaw door de bocht + stuurrichting, pitch met de
 // helling (in de lucht met de verticale snelheid) en leunen in de bocht.
@@ -43,7 +46,8 @@ class Bot {
     this.y = 0;
     this.vy = 0;
     this.grounded = true;
-    this.speed = 0;
+    this.speed = ROLL_SPEED;
+    this.engine.power = powerFor(this.spec, ROLL_SPEED);
     this.draft = 1;
     this.crashed = false;
     this.crashT = 0;
@@ -98,6 +102,13 @@ export class Peloton {
     if (riding) {
       for (const b of this.bots) this.step(b, dt, player);
       this.contacts(player);
+    } else {
+      // Aftellen = rollende start: in formatie mee, nog niet koersen.
+      for (const b of this.bots) {
+        b.z += ROLL_SPEED * dt;
+        b.y = this.terrain.heightAt(b.z);
+        b.pedalTarget += (Math.PI / PEDAL_STROKE) * (0.55 + 0.65 * ROLL_SPEED / REF_SPEED) * dt;
+      }
     }
     for (const b of this.bots) this.place(b, dt);
   }
