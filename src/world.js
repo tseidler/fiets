@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Powerups } from './powerups.js';
 import { cloneDecor, decorTemplates, mergeStatic, windUniforms } from './envModels.js';
 import { GrassField } from './grass.js';
-import { asphaltDetail, cobbleMaterial, groundMaterial, shoulderMaterial } from './groundMaterial.js';
+import { cobbleMaterial, groundMaterial, roadMaterial, shoulderMaterial } from './groundMaterial.js';
 
 export const ROAD_W = 7;
 
@@ -18,108 +18,6 @@ function canvasTexture(w, h, draw) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
-}
-
-// Asfalt mét ingebakken rand- en middenstrepen, spoorvorming, scheuren en
-// reparatievlakken. Eén tile = 8 m weg (v-as), u-as beslaat de volle
-// wegbreedte van 7 m — strepen kunnen dus nooit boven de heuvels zweven.
-// Kleur- en bumpcanvas delen dezelfde korrel/scheur-geometrie zodat het
-// reliëf klopt met wat je ziet.
-function asphaltTextures() {
-  const w = 512;
-  const h = 1024;
-  const colorC = document.createElement('canvas');
-  colorC.width = w;
-  colorC.height = h;
-  const bumpC = document.createElement('canvas');
-  bumpC.width = w;
-  bumpC.height = h;
-  const g = colorC.getContext('2d');
-  const b = bumpC.getContext('2d');
-
-  g.fillStyle = '#3d4045';
-  g.fillRect(0, 0, w, h);
-  b.fillStyle = '#808080';
-  b.fillRect(0, 0, w, h);
-
-  // Spoorvorming: twee donkere banden waar de wielen rijden (zachte randen
-  // door drie gestapelde translucente rects).
-  for (const cx of [w * 0.3, w * 0.7]) {
-    for (const [bw, al] of [[0.17, 0.05], [0.11, 0.06], [0.055, 0.07]]) {
-      g.fillStyle = `rgba(18,20,24,${al})`;
-      g.fillRect(cx - (w * bw) / 2, 0, w * bw, h);
-    }
-  }
-
-  // Korrel op beide canvassen.
-  for (let i = 0; i < 2600; i++) {
-    const x = Math.random() * w;
-    const y = Math.random() * h;
-    const shade = 50 + Math.floor(Math.random() * 40);
-    g.fillStyle = `rgba(${shade},${shade + 2},${shade + 6},0.5)`;
-    g.fillRect(x, y, 2, 2);
-    const bs = 105 + Math.floor(Math.random() * 60);
-    b.fillStyle = `rgb(${bs},${bs},${bs})`;
-    b.fillRect(x, y, 2, 2);
-  }
-
-  // Scheuren: gedeelde polylines (donker in kleur, diep in bump).
-  for (let i = 0; i < 7; i++) {
-    let x = Math.random() * w;
-    let y = Math.random() * h;
-    g.strokeStyle = 'rgba(18,19,22,0.55)';
-    b.strokeStyle = 'rgb(44,44,44)';
-    g.lineWidth = 1.6;
-    b.lineWidth = 2.4;
-    g.beginPath();
-    b.beginPath();
-    g.moveTo(x, y);
-    b.moveTo(x, y);
-    const segs = 4 + Math.floor(Math.random() * 4);
-    for (let s = 0; s < segs; s++) {
-      x += (Math.random() - 0.5) * 60;
-      y += 20 + Math.random() * 46;
-      g.lineTo(x, y);
-      b.lineTo(x, y);
-    }
-    g.stroke();
-    b.stroke();
-  }
-
-  // Reparatievlakken: donkerder vers asfalt, net iets verhoogd.
-  for (let i = 0; i < 4; i++) {
-    const x = Math.random() * w * 0.8;
-    const y = Math.random() * h * 0.9;
-    const pw = 40 + Math.random() * 90;
-    const ph = 60 + Math.random() * 140;
-    g.fillStyle = 'rgba(28,30,34,0.35)';
-    g.fillRect(x, y, pw, ph);
-    b.fillStyle = 'rgb(140,140,140)';
-    b.fillRect(x, y, pw, ph);
-  }
-
-  // Wegmarkering, licht versleten.
-  g.fillStyle = '#e8e8e0';
-  const edgeU = (0.2 / ROAD_W) * w; // randlijn-centrum op 0.2 m van de wegrand
-  const edgeW = (0.12 / ROAD_W) * w;
-  g.fillRect(edgeU - edgeW / 2, 0, edgeW, h);
-  g.fillRect(w - edgeU - edgeW / 2, 0, edgeW, h);
-  const dashW = (0.16 / ROAD_W) * w; // middenstreep: 1.4 m van elke 8 m
-  g.fillRect(w / 2 - dashW / 2, 0, dashW, (1.4 / 8) * h);
-  g.fillStyle = 'rgba(61,64,69,0.55)';
-  for (let i = 0; i < 90; i++) {
-    const lx = [edgeU, w - edgeU, w / 2][Math.floor(Math.random() * 3)];
-    g.fillRect(lx - edgeW / 2 + Math.random() * edgeW, Math.random() * h, 2, 3);
-  }
-
-  const map = new THREE.CanvasTexture(colorC);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
-  const bump = new THREE.CanvasTexture(bumpC); // bump blijft lineair (geen sRGB)
-  bump.wrapT = THREE.RepeatWrapping;
-  bump.anisotropy = 4;
-  return { map, bump };
 }
 
 function bannerTexture(text, style) {
@@ -862,8 +760,7 @@ export class World {
     // ── Wereld-statische weg- en graschunks die het hoogteveld volgen ──
     // De weg volgt óók de bochtige wegas x(z) (curved-vlag); het gras is
     // 500 m breed rond x=0 en hoeft dus niet mee te buigen (max offset ±55 m).
-    const asph = asphaltTextures();
-    const roadMat = asphaltDetail(new THREE.MeshStandardMaterial({ map: asph.map, bumpMap: asph.bump, bumpScale: 0.15, roughness: 0.95 }));
+    const roadMat = roadMaterial(ROAD_W);
     const grassMat = groundMaterial();
     const placeChunk = (mesh, z) => {
       mesh.position.z = z + 30;
