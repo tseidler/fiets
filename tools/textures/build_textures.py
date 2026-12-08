@@ -423,9 +423,10 @@ def schrijf_jpg(pad, data01, kleur=True, max_kb=400):
     px[..., :3] = np.round(np.clip(data01[::-1], 0, 1) * 255) / 255
     img.pixels.foreach_set(px.ravel())
     img.file_format = 'JPEG'
+    # max_kb=None: altijd kwaliteit 85, ongeacht de bestandsgrootte.
     for q in (85, 82, 78, 74, 70, 66, 62):
         img.save(filepath=pad, quality=q)
-        if os.path.getsize(pad) <= max_kb * 1024:
+        if max_kb is None or os.path.getsize(pad) <= max_kb * 1024:
             break
     bpy.data.images.remove(img)
     return q
@@ -703,7 +704,7 @@ def maak_rots(rng):
     wy = 10 * fbm(rng, 3, 3) + 2.5 * fbm(rng, 24, 3)
     # Drie niveaus van breukvlakken: per Voronoi-cel een eigen vlak.
     F1, F2, ID, PX, PY, u, v = worley(rng, 6, wx, wy, 0.85)
-    A, B = rng.normal(0, 0.22, (2, 36)).astype(np.float32)
+    A, B = rng.normal(0, 0.32, (2, 36)).astype(np.float32)
     C = rng.normal(0, 0.15, 36).astype(np.float32)
     facet = (A[ID] * (u - PX) + B[ID] * (v - PY)) * (tegel / 6) + C[ID]
     G1, G2, GID, GX, GY, gu, gv = worley(rng, 17, wx * 0.6, wy * 0.6, 0.9)
@@ -716,19 +717,21 @@ def maak_rots(rng):
     # Voegen/scheuren (in px, ongeveer loodrechte afstand tot de celrand).
     e1 = (F2 - F1) * N / 6 * 0.5
     e2 = (G2 - G1) * N / 17 * 0.5
-    voeg1 = np.exp(-(e1 / 2.2) ** 2) * (0.45 + 0.55 * smoothstep(-0.6, 0.6, ruis(rng, 8)))
+    breed1 = 1.0 + 2.2 * smoothstep(-1, 1.2, ruis(rng, 10))
+    voeg1 = np.exp(-(e1 / breed1) ** 2) * smoothstep(-0.4, 0.5, ruis(rng, 5))
     voeg2 = np.exp(-(e2 / 1.1) ** 2) * smoothstep(0.3, 1.1, fbm(rng, 5, 3))
     gelaagd = fbm(rng, 4, 4, 0.5, 2.0, aniso=(0.4, 2.0))        # liggende banken
     ruwh = ribbel(rng, 14, 6) - 0.5
     fijn = fbm(rng, 60, 4, 0.55)
-    h = (0.35 * facet + 0.12 * facet2 + 0.04 * facet3 + 0.01 * gelaagd + 0.05 * ruwh + 0.004 * fijn
+    h = (0.35 * facet + 0.12 * facet2 + 0.04 * facet3 + 0.01 * gelaagd + 0.08 * ruwh + 0.004 * fijn
          - 0.08 * voeg1 - 0.03 * voeg2)
     # Kleur: lichtgrijze kalksteen met beige zweem.
-    t1 = smoothstep(-1.2, 1.2, fbm(rng, 5, 5) + 0.6 * C[ID] / 0.15)
+    t1 = smoothstep(-1.4, 1.4, fbm(rng, 5, 5) + 1.2 * C[ID] / 0.15)
     steen = mix(np.broadcast_to(hex_lin('#a39e94'), (N, N, 3)), np.broadcast_to(hex_lin('#8a857b'), (N, N, 3)), t1)
     steen = mix(steen, np.broadcast_to(hex_lin('#b4ad9e'), (N, N, 3)), 0.45 * smoothstep(0.3, 1.5, fbm(rng, 9, 4)))
     tint = rng.normal(0, 0.05, 45 * 45).astype(np.float32)
-    steen = steen * np.exp(tint[HID] + 0.06 * fijn + 0.05 * ruis(rng, 260))[..., None]
+    tint2 = rng.normal(0, 0.07, 289).astype(np.float32)
+    steen = steen * np.exp(tint[HID] + tint2[GID] + 0.12 * (ruwh + 0.0) + 0.06 * fijn + 0.05 * ruis(rng, 260))[..., None]
     steen = steen * np.exp(0.03 * gelaagd)[..., None]
     # Verticale verweringsstrepen (regenwater) — anisotrope ruis, langgerekt in v.
     strepen = smoothstep(0.3, 1.8, fbm(rng, 10, 4, 0.5, 2.0, aniso=(3.0, 0.35)))
@@ -977,15 +980,14 @@ def preview(naam, alb_srgb01, normaal_u8, map_):
 
 
 def naad_score(a):
-    """Verhouding sprong-over-de-rand / gemiddelde buursprong (≈1 = naadloos)."""
+    """Percentiel van de sprong over de tegelrand t.o.v. alle buursprongen binnen
+    de tegel (x, y). Een echte naad geeft ~1.0; naadloos ligt ergens middenin."""
     a = a.astype(np.float32)
     if a.ndim == 3:
         a = a.mean(-1)
-    binnen_x = np.abs(np.diff(a, axis=1)).mean()
-    rand_x = np.abs(a[:, 0] - a[:, -1]).mean()
-    binnen_y = np.abs(np.diff(a, axis=0)).mean()
-    rand_y = np.abs(a[0] - a[-1]).mean()
-    return rand_x / binnen_x, rand_y / binnen_y
+    dx = np.abs(np.diff(np.concatenate([a, a[:, :1]], 1), axis=1)).mean(0)
+    dy = np.abs(np.diff(np.concatenate([a, a[:1]], 0), axis=0)).mean(1)
+    return float((dx < dx[-1]).mean()), float((dy < dy[-1]).mean())
 
 
 # ---------------------------------------------------------------------------
@@ -1006,23 +1008,17 @@ def bouw(naam, preview_map=None):
         return
     kleur_lin, h, ruw, ao = maker(rng)
     alb = lin_naar_srgb(kleur_lin)
-    q = schrijf_jpg(pad('albedo', 'jpg'), alb, kleur=True)
-    if os.path.getsize(pad('albedo', 'jpg')) > 400 * 1024:
-        # Zeer fijne ruis (gras) comprimeert slecht: een fractie verzachten.
-        q = schrijf_jpg(pad('albedo', 'jpg'), np.clip(vervaag(alb, 0.4), 0, 1), kleur=True)
-    # Normaalkaart: begin met de gekozen blur, verzacht verder tot hij ≤ 1.5 MB is.
-    while True:
-        nrm = normaalkaart(h, TEGEL_M[naam], sterkte, blur)
-        if schrijf_png(pad('normal', 'png'), nrm) <= 1.5 * 1024 * 1024 or blur >= 3:
-            break
-        blur += 0.2
+    # Albedo altijd op kwaliteit 85 (grootte is geen bezwaar).
+    q = schrijf_jpg(pad('albedo', 'jpg'), alb, kleur=True, max_kb=None)
+    # Normaalkaart op volle scherpte: alleen de kleine anti-aliasblur uit SETS.
+    nrm = normaalkaart(h, TEGEL_M[naam], sterkte, blur)
+    schrijf_png(pad('normal', 'png'), nrm)
     # Ruwheid/AO licht verzachten: minder JPEG-ruis, geen zichtbaar verlies.
     ruw = vervaag(ruw.astype(np.float32), 0.6)
     ao = vervaag(ao.astype(np.float32), 0.8)
     schrijf_jpg(pad('rough', 'jpg'), np.clip(ruw, 0, 1), kleur=False)
     if met_ao:
         schrijf_jpg(pad('ao', 'jpg'), np.clip(ao, 0, 1), kleur=False)
-    lum = alb.mean()
     print(f'[{naam}] klaar in {time.time() - t0:.1f}s  q={q} nblur={blur:.1f}  gem. sRGB={alb.reshape(-1, 3).mean(0).round(3)}  '
           f'ruw={ruw.mean():.2f}  naad albedo={np.round(naad_score(alb), 2)} normaal={np.round(naad_score(nrm), 2)}')
     if preview_map:
