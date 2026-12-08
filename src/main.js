@@ -108,7 +108,11 @@ function renderCards() {
   if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+// Pas tonen als de GLB-modellen binnen zijn (of mislukt): anders flitst op
+// het titelscherm heel even de oude procedurele renner voorbij.
+let modelsReady = false;
 function updateShowroom() {
+  if (!modelsReady) return;
   const char = CHARACTERS[charIdx];
   const bike = state === 'bike' || state === 'stage' ? BIKES[bikeIdx] : bikeById(char.previewBike);
   showroom.show(buildRig(char, bike));
@@ -232,10 +236,11 @@ function loop() {
 showTitle();
 loop();
 
-// GLB-modellen (fietsen, renner + decor-huizen) laden op de achtergrond; tot die
-// tijd (en bij mislukken) is alles procedureel. Showroom verversen zodra
-// de fietsen er zijn.
-Promise.all([preloadBikeModels(), preloadRiderModel()]).then(([bikes, rider]) => {
-  if ((bikes || rider) && state !== 'race') updateShowroom();
+// GLB-modellen (fietsen, renner, decor) laden op de achtergrond. De showroom
+// blijft leeg tot fietsen en renner er zijn; bij mislukken valt hij terug op
+// de procedurele modellen.
+Promise.all([preloadBikeModels(), preloadRiderModel()]).then(() => {
+  modelsReady = true;
+  if (state !== 'race') updateShowroom();
 });
 preloadEnvModels();
