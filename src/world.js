@@ -3,7 +3,7 @@
 // (object pooling + Scrollers) zodat het parcours eindeloos is.
 import * as THREE from 'three';
 import { Powerups } from './powerups.js';
-import { cloneHouseModel, cloneTreeModel } from './envModels.js';
+import { cloneDecor, decorTemplates, mergeStatic } from './envModels.js';
 
 export const ROAD_W = 7;
 
@@ -919,69 +919,49 @@ export class World {
     // Bomen en struiken langs de route. Niet als losse exemplaren maar in
     // groepen: mini-bosjes in de berm en bomenrijen (Franse allée) langs de
     // weg. Lege stukken berm mogen, maar wáár bomen staan, staan er meerdere.
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 });
-    const pineMat = new THREE.MeshStandardMaterial({ color: 0x2d6a34, roughness: 1 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x4f9a3f, roughness: 1 });
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x3d7a33, roughness: 1 });
-    const makeTree = () => {
-      // Merendeel van de bomen: geïmporteerd GLB-model (assets/environment)
-      // met gebakken random yaw, zodat clones niet identiek georiënteerd
-      // staan. De rest (en alles zolang modellen laden): procedureel groen.
-      if (rand(0, 1) < 0.8) {
-        const m = cloneTreeModel(Math.floor(rand(0, 3)));
-        if (m) {
-          m.rotation.y = rand(0, Math.PI * 2);
-          return m;
-        }
-      }
-      const t = new THREE.Group();
-      const kind = rand(0, 1);
-      if (kind < 0.22) {
-        // Struik: cluster lage bollen, geen stam.
-        for (let i = 0; i < 3; i++) {
-          const blob = new THREE.Mesh(new THREE.SphereGeometry(rand(0.35, 0.55), 8, 6), bushMat);
-          blob.scale.y = 0.75;
-          blob.position.set(rand(-0.35, 0.35), rand(0.2, 0.4), rand(-0.35, 0.35));
-          blob.castShadow = true;
-          t.add(blob);
-        }
-        return t;
-      }
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.2, 7), trunkMat);
-      trunk.position.y = 0.6;
-      trunk.castShadow = true;
-      t.add(trunk);
-      if (kind < 0.61) {
-        for (let i = 0; i < 3; i++) {
-          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.9 - i * 0.22, 1.0, 8), pineMat);
-          cone.position.y = 1.3 + i * 0.62;
-          cone.castShadow = true;
-          t.add(cone);
-        }
-      } else {
-        const blob = new THREE.Mesh(new THREE.SphereGeometry(0.95, 9, 7), leafMat);
-        blob.position.y = 1.9;
-        blob.castShadow = true;
-        t.add(blob);
-      }
-      return t;
+    // Elke boom is een "slot" (Group) waarin bij elke plaatsing een soort uit
+    // vegetation.glb wordt gehangen die bij de plek past: platanen en
+    // populieren in rijen, naaldbomen op de cols, loofbomen in de bosjes.
+    // Zonder geladen modellen: procedureel groen (makeProcTree).
+    const veg = (kinds) => decorTemplates('vegetation', (t) => kinds.includes(t.userData.kind));
+    this.veg = {
+      rij: veg(['rij']),
+      bos: veg(['bos']),
+      berg: veg(['berg']),
+      struik: veg(['struik']),
+      veld: veg(['veld']),
+    };
+    this.procTreeMats = {
+      trunk: new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 }),
+      pine: new THREE.MeshStandardMaterial({ color: 0x2d6a34, roughness: 1 }),
+      leaf: new THREE.MeshStandardMaterial({ color: 0x4f9a3f, roughness: 1 }),
+      bush: new THREE.MeshStandardMaterial({ color: 0x3d7a33, roughness: 1 }),
+    };
+    const makeTree = () => this.makeTreeSlot();
+    // Rijen: vooral platanen (de klassieke Route Nationale), soms populieren
+    // of een rij cipressen.
+    const rowPick = () => {
+      const r = this.veg.rij;
+      if (!r.length) return null;
+      const roll = rand(0, 1);
+      const by = (re) => r.filter((t) => re.test(t.name));
+      const list = roll < 0.6 ? by(/plataan/) : roll < 0.85 ? by(/populier/) : by(/cipres/);
+      return pick(list.length ? list : r);
     };
     this.trees = new Scroller(scene, 14, 48,
       () => {
         const g = new THREE.Group();
         const row = rand(0, 1) < 0.45; // bomenrij langs de weg vs. mini-bos
-        const n = row ? 4 + Math.floor(rand(0, 3)) : 3 + Math.floor(rand(0, 4));
-        const step = rand(6.5, 8.5);
+        const n = row ? 5 + Math.floor(rand(0, 3)) : 3 + Math.floor(rand(0, 4));
+        const step = rand(7.5, 9.5);
         for (let i = 0; i < n; i++) {
           const t = makeTree();
-          const s = row ? rand(1.0, 1.4) : rand(0.8, 1.6);
-          t.scale.set(s, s, s);
           if (row) {
-            t.userData.dx = rand(-0.7, 0.7);
-            t.userData.dz = (i - (n - 1) / 2) * step + rand(-1, 1);
+            t.userData.dx = rand(-0.4, 0.4);
+            t.userData.dz = (i - (n - 1) / 2) * step + rand(-0.6, 0.6);
           } else {
-            t.userData.dx = rand(-5.5, 5.5);
-            t.userData.dz = rand(-7, 7);
+            t.userData.dx = rand(-6, 6);
+            t.userData.dz = rand(-9, 9);
           }
           g.add(t);
         }
@@ -992,9 +972,24 @@ export class World {
         const side = rand(0, 1) < 0.5 ? -1 : 1;
         const zf = z + rand(-10, 10);
         obj.visible = rand(0, 1) < 0.85; // af en toe een kaal stuk berm mag
-        // Rijen dicht langs de weg, bosjes verder de berm in (dx ≤ 5.5 houdt
-        // de binnenste bomen dan nog ruim van het asfalt).
-        const dist = side * (obj.userData.row ? rand(6.5, 9.5) : rand(13, 26));
+        const climb = this.terrain.slopeAt(zf) > 0.035;
+        // Soort(en) kiezen: één soort per rij, gemengd in een bosje.
+        const rowTpl = obj.userData.row ? rowPick() : null;
+        for (const t of obj.children) {
+          let tpl;
+          if (obj.userData.row) tpl = rowTpl;
+          else {
+            const roll = rand(0, 1);
+            const pool = climb
+              ? (roll < 0.7 ? this.veg.berg : roll < 0.9 ? this.veg.bos : this.veg.struik)
+              : (roll < 0.6 ? this.veg.bos : roll < 0.75 ? this.veg.berg : this.veg.struik);
+            tpl = pool.length ? pick(pool) : null;
+          }
+          this.fillTreeSlot(t, tpl, obj.userData.row ? rand(0.85, 1.05) : rand(0.7, 1.2));
+        }
+        // Rijen langs de weg (stam ≥ 6.5 m van de as: achter het publiek),
+        // bosjes verder de berm in.
+        const dist = side * (obj.userData.row ? rand(7.2, 9.0) : rand(15, 28));
         const hz = this.terrain.heightAt(zf);
         obj.position.set(dist + this.terrain.curveAt(zf), hz - 0.05, zf);
         // Hoogte en bocht per boom op de eigen z, anders zweeft een bosje op
@@ -1007,6 +1002,21 @@ export class World {
             t.userData.dz
           );
         }
+      }
+    );
+
+    // Bermbeplanting: struiken, bloeiende heesters, wilde bloemen en af en toe
+    // een lavendelveldje, los tussen de bomen door.
+    this.shrubs = new Scroller(scene, 14, 26,
+      () => makeTree(),
+      (obj, z) => {
+        const zf = z + rand(-9, 9);
+        const side = rand(0, 1) < 0.5 ? -1 : 1;
+        const roll = rand(0, 1);
+        const pool = roll < 0.75 ? this.veg.struik : this.veg.veld;
+        this.fillTreeSlot(obj, pool.length ? pick(pool) : null, rand(0.8, 1.2));
+        obj.visible = rand(0, 1) < 0.8;
+        obj.position.set(side * rand(7.2, 12) + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - 0.05, zf);
       }
     );
 
@@ -1024,55 +1034,102 @@ export class World {
       }
     );
 
-    // Dorpshuisjes: af en toe een Frans huis of gehuchtje langs de route.
-    // Om en om een geïmporteerd GLB-huis (assets/environment) en een
-    // procedureel huisje; zonder geladen modellen alles procedureel.
-    this.houses = new Scroller(scene, 5, 190,
-      (i) => {
-        const h = (i % 2 === 0 ? cloneHouseModel(i / 2) : null) ?? this.makeHouse();
-        // Erfbomen: elk huis krijgt drie kandidaat-bomen naast/achter de
-        // gevel; per plaatsing zijn er daarvan 0-3 zichtbaar.
+    // Gebouwen: tien types uit buildings.glb (vakwerkhuizen, kerk, mairie,
+    // hoekpand met café, stadsmuur, chalet, mas, weerstation...). Ook hier
+    // een slot per plaatsing: wat er komt hangt af van de plek (chalet en
+    // weerstation op de cols, het dorp bij publiekszones). Zonder modellen
+    // het procedurele huisje.
+    const buildings = decorTemplates('buildings');
+    this.buildingPrev = null;
+    this.houses = new Scroller(scene, 7, 140,
+      () => {
+        const h = new THREE.Group();
         h.userData.gardenTrees = [];
         for (let k = 0; k < 3; k++) {
           const t = makeTree();
-          const s = rand(0.7, 1.1);
-          t.scale.set(s, s, s);
-          // Naast/achter het huis: +x is de gevel naar de weg toe, dus de
-          // bomen staan opzij (±z) en iets naar achteren (-x), zodat ze ook
-          // met de rotatie-jitter nooit op het asfalt uitkomen. y compenseert
-          // de ingegraven fundering (zie plaatsing hieronder).
-          t.position.set(rand(-3, 0.5), 0.5, (k % 2 === 0 ? 1 : -1) * rand(4.5, 7.5));
           h.add(t);
           h.userData.gardenTrees.push(t);
+        }
+        if (!buildings.length) {
+          h.userData.building = this.makeHouse();
+          h.userData.building.userData.box = new THREE.Box3().setFromObject(h.userData.building);
+          h.add(h.userData.building);
         }
         return h;
       },
       (obj, z) => {
-        const zf = z + rand(-45, 45);
+        const zf = z + rand(-35, 35);
         const side = rand(0, 1) < 0.5 ? -1 : 1;
-        obj.visible = rand(0, 1) < 0.72;
-        // 0.55 m ingegraven fundering: het terrein loopt onder de voetprint
-        // door (helling ≤ 19% × halve diepte) en mag geen kier tonen.
-        obj.position.set(side * rand(9.5, 17) + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - 0.55, zf);
-        obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(zf)) + rand(-0.35, 0.35) + (side > 0 ? Math.PI : 0);
-        const nTrees = Math.floor(rand(0, 4)); // 0, 1, 2 of 3 erfbomen
-        obj.userData.gardenTrees.forEach((t, k) => { t.visible = k < nTrees; });
+        const climb = this.terrain.slopeAt(zf) > 0.035;
+        const zone = this.course.zoneAt(zf).type;
+        if (buildings.length) {
+          if (obj.userData.building) obj.remove(obj.userData.building);
+          const tpl = this.pickBuilding(buildings, climb, zone);
+          obj.userData.building = cloneDecor(tpl);
+          obj.add(obj.userData.building);
+        }
+        const b = obj.userData.building;
+        const box = b.userData.box;
+        obj.visible = rand(0, 1) < 0.78;
+        // Voorgevel (box.max.x) op 8.5-14 m van de wegas: achter publiek en
+        // campers. De fundering steekt 0.6 m de grond in (scheef terrein).
+        const gap = rand(8.5, 14) + box.max.x;
+        obj.position.set(side * gap + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - 0.45, zf);
+        obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(zf)) + rand(-0.12, 0.12) + (side > 0 ? Math.PI : 0);
+        // Erfbomen naast/achter het gebouw: buiten de voetafdruk (±z), iets
+        // naar achteren (-x) zodat ze nooit voor de gevel of op de weg staan.
+        const nTrees = /stadsmuur|weerstation/.test(b.name) ? 0 : Math.floor(rand(0, 4));
+        obj.userData.gardenTrees.forEach((t, k) => {
+          t.visible = k < nTrees;
+          if (!t.visible) return;
+          const pool = climb ? this.veg.berg : (rand(0, 1) < 0.7 ? this.veg.bos : this.veg.struik);
+          this.fillTreeSlot(t, pool.length ? pick(pool) : null, rand(0.65, 1.0));
+          const s = k % 2 === 0 ? 1 : -1;
+          t.position.set(
+            rand(box.min.x, box.min.x * 0.2),
+            0.45,
+            s > 0 ? box.max.z + rand(2, 4.5) : box.min.z - rand(2, 4.5)
+          );
+        });
       },
       120
     );
 
-    // Campers en foodtrucks van fans, geparkeerd in de berm — vooral op de
+    // Campers, busjes, caravans en een frietkraam van fans, geparkeerd in de
+    // berm met luifel, vlaggen en stoeltjes naar de weg — vooral op de
     // klimmen en bij publiekszones, zoals het hoort bij de Tour.
-    this.vehicles = new Scroller(scene, 4, 290,
-      (i) => (i % 2 === 0 ? this.makeCamper() : this.makeFoodTruck()),
+    const vehicles = decorTemplates('vehicles');
+    this.vehiclePrev = null;
+    this.vehicles = new Scroller(scene, 6, 200,
+      (i) => {
+        const v = new THREE.Group();
+        v.rotation.order = 'YXZ';
+        if (!vehicles.length) {
+          v.userData.model = i % 2 === 0 ? this.makeCamper() : this.makeFoodTruck();
+          v.userData.model.rotation.set(0, 0, 0);
+          v.userData.model.userData.box = new THREE.Box3().setFromObject(v.userData.model);
+          v.add(v.userData.model);
+        }
+        return v;
+      },
       (obj, z) => {
-        const zf = z + rand(-60, 60);
+        const zf = z + rand(-50, 50);
         const side = rand(0, 1) < 0.5 ? -1 : 1;
+        if (vehicles.length) {
+          if (obj.userData.model) obj.remove(obj.userData.model);
+          let tpl = pick(vehicles);
+          if (tpl === this.vehiclePrev && vehicles.length > 1) tpl = pick(vehicles.filter((t) => t !== tpl));
+          this.vehiclePrev = tpl;
+          obj.userData.model = cloneDecor(tpl);
+          obj.add(obj.userData.model);
+        }
         obj.visible = this.terrain.slopeAt(zf) > 0.03 ||
-          this.course.zoneAt(zf).type === 'publiek' || rand(0, 1) < 0.4;
-        obj.position.set(side * rand(8.5, 12) + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - 0.3, zf);
-        // Luifel/loket is op +x gebouwd; draai hem naar de weg toe.
-        obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(zf)) + rand(-0.25, 0.25) + (side > 0 ? Math.PI : 0);
+          this.course.zoneAt(zf).type === 'publiek' || rand(0, 1) < 0.45;
+        // Kampeerspullen (box.max.x) op ≥ 6.6 m van de wegas: achter het publiek.
+        const box = obj.userData.model.userData.box;
+        obj.position.set(side * (rand(6.6, 8.2) + box.max.x) + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - 0.05, zf);
+        // Luifel/kamp staat op +x; draai hem naar de weg toe.
+        obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(zf)) + rand(-0.12, 0.12) + (side > 0 ? Math.PI : 0);
         obj.rotation.x = -Math.atan(this.terrain.slopeAt(zf));
       },
       200
@@ -1106,12 +1163,23 @@ export class World {
         if (obj.userData.flare) {
           obj.userData.flare.visible = inPubliek ? rand(0, 1) < 0.85 : climb && rand(0, 1) < 0.5;
         }
+        const hz = this.terrain.heightAt(zf);
         obj.position.set(
-          side * (climb ? rand(4.2, 5.2) : rand(4.3, 6.4)) + this.terrain.curveAt(zf),
-          this.terrain.heightAt(zf) - 0.05,
+          side * (climb ? rand(4.2, 5.0) : rand(4.4, 6.2)) + this.terrain.curveAt(zf),
+          hz - 0.05,
           zf
         );
-        obj.rotation.x = -Math.atan(this.terrain.slopeAt(zf));
+        // Voorkant (+x) naar de weg: rechts van de weg een halve slag. Elke
+        // toeschouwer kijkt daarbij iets naar de naderende renner (-z) en
+        // staat rechtop op zijn eigen stukje helling (baseY).
+        obj.rotation.y = side > 0 ? Math.PI : 0;
+        for (const p of obj.children) {
+          if (p.userData.face === undefined) continue;
+          p.rotation.y = side < 0 ? p.userData.face : -p.userData.face;
+          const wz = zf + (side > 0 ? -p.position.z : p.position.z);
+          p.userData.baseY = this.terrain.heightAt(wz) - hz;
+          p.position.y = p.userData.baseY;
+        }
       },
       40
     );
@@ -1318,7 +1386,7 @@ export class World {
     return { p, arms };
   }
 
-  makeCrowd() {
+  makeCrowdProcedural() {
     const g = new THREE.Group();
     const n = Math.floor(this.rand(4, 8));
     let flareBuilt = false;
@@ -1363,11 +1431,59 @@ export class World {
         flareBuilt = true;
         g.userData.flare = this.makeFlare(person);
       }
-      person.scale.setScalar(this.rand(0.8, 1.08)); // kinderen en volwassenen
-      person.position.set(this.rand(-0.9, 0.9), 0, this.rand(-1.8, 1.8));
-      person.rotation.y = this.rand(-0.6, 0.6);
-      g.add(person);
-      this.wavers.push({ g: person, phase: this.rand(0, Math.PI * 2), arms });
+      person.scale.setScalar(this.rand(1.4, 1.9)); // procedureel poppetje → mensenmaat
+      person.rotation.y = -Math.PI / 2 + this.rand(-0.2, 0.2); // gebouwd naar -z, slot kijkt naar +x
+      const slot = new THREE.Group();
+      slot.add(person);
+      slot.position.set(this.rand(-0.9, 0.3), 0, this.rand(-1.8, 1.8));
+      slot.userData.face = this.rand(0.1, 0.6);
+      g.add(slot);
+      this.wavers.push({ g: slot, phase: this.rand(0, Math.PI * 2), arms });
+    }
+    return g;
+  }
+
+  // Publieksgroepje van 4-8 toeschouwers uit spectators.glb (zonder geladen
+  // modellen: makeCrowdProcedural). Iedereen kijkt naar +x (de weg); de
+  // placeFn draait de groep en elke toeschouwer naar de naderende renner.
+  makeCrowd() {
+    const specs = decorTemplates('spectators');
+    if (!specs.length) return this.makeCrowdProcedural();
+    const g = new THREE.Group();
+    const n = Math.floor(this.rand(4, 9));
+    // Geschud trekken: geen dubbelgangers binnen één groepje.
+    const bag = [...specs].sort(() => this.rand(-1, 1));
+    let flareBuilt = false;
+    for (let i = 0; i < n; i++) {
+      const p = cloneDecor(bag[i % bag.length]);
+      const arms = p.children.filter((c) => /_Arm[LR]$/.test(c.name));
+      // Kartonnen bord voor wie het met twee handen omhoog houdt.
+      if (p.userData.sign) {
+        const sign = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.9, 0.45),
+          new THREE.MeshStandardMaterial({ map: this.pick(this.signTexes), side: THREE.DoubleSide, roughness: 0.95 })
+        );
+        sign.position.fromArray(p.userData.sign);
+        sign.rotation.y = Math.PI / 2; // tekstzijde naar +x (de weg)
+        sign.rotation.x = this.rand(-0.12, 0.12);
+        p.add(sign);
+      }
+      // Hooguit één fakkel per groep, in een vrije opgeheven hand.
+      const free = arms.find((a) => a.userData.free);
+      if (!flareBuilt && free && this.rand(0, 1) < 0.3) {
+        flareBuilt = true;
+        const fl = this.makeFlare(free);
+        // makeFlare bouwt de greep rond (0.24, 1.02, 0): schuif die in de hand.
+        const [hx, hy, hz] = free.userData.hand;
+        fl.position.set(hx - 0.24, hy - 1.0, hz);
+        g.userData.flare = fl;
+      }
+      p.scale.setScalar(this.rand(0.93, 1.05));
+      // Voorste rij tot 0.3 m richting de weg, de rest erachter.
+      p.position.set(this.rand(-0.9, 0.3), 0, (i - (n - 1) / 2) * 0.72 + this.rand(-0.15, 0.15));
+      p.userData.face = this.rand(0.15, 0.75);
+      g.add(p);
+      this.wavers.push({ g: p, phase: this.rand(0, Math.PI * 2), arms, bounce: p.userData.kid ? 0.16 : 0.1 });
     }
     return g;
   }
@@ -1409,6 +1525,45 @@ export class World {
 
   // Dichte publieksrij links+rechts (x ±4.4) over 12 m, als instanced meshes.
   makeHedgeRow() {
+    const specs = decorTemplates('spectators');
+    if (!specs.length) return this.makeHedgeRowProcedural();
+    // Dichte rij echte toeschouwers aan beide kanten over 12 m, statisch en
+    // samengevoegd tot één mesh per materiaal (een paar draw calls per haag).
+    const crowd = new THREE.Group();
+    const per = 9;
+    const hands = [];
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < per; i++) {
+        const p = cloneDecor(this.pick(specs));
+        const x = side * this.rand(4.1, 4.6) + this.rand(0, 0.5) * side * (i % 2);
+        const z = -6 + (i + 0.5) * (12 / per) + this.rand(-0.25, 0.25);
+        p.position.set(x, 0, z);
+        // naar de weg en een beetje naar de naderende renner (-z)
+        const face = this.rand(0.1, 0.6);
+        p.rotation.y = side < 0 ? face : Math.PI - face;
+        p.scale.setScalar(this.rand(0.93, 1.05));
+        crowd.add(p);
+        const free = p.children.find((c) => /_Arm[LR]$/.test(c.name) && c.userData.free);
+        if (free) hands.push(free);
+      }
+    }
+    // Fakkel-ankers vóór het samenvoegen uitrekenen (polspositie in haag-ruimte).
+    crowd.updateMatrixWorld(true);
+    const anchors = hands.map((arm) => arm.localToWorld(new THREE.Vector3().fromArray(arm.userData.hand)));
+    const g = mergeStatic(crowd);
+    g.rotation.order = 'YXZ'; // eerst de bocht in draaien, dan de helling volgen
+    g.userData.flares = [];
+    const nf = this.rand(0, 1) < 0.4 ? 2 : 1;
+    for (let i = 0; i < nf && anchors.length; i++) {
+      const h = anchors.splice(Math.floor(this.rand(0, anchors.length)), 1)[0];
+      const fl = this.makeFlare(g);
+      fl.position.set(h.x - 0.24, h.y - 1.0, h.z);
+      g.userData.flares.push(fl);
+    }
+    return g;
+  }
+
+  makeHedgeRowProcedural() {
     const g = new THREE.Group();
     g.rotation.order = 'YXZ'; // eerst de bocht in draaien, dan de helling volgen
     const n = 16;
@@ -1455,6 +1610,105 @@ export class World {
       g.userData.flares.push(fl);
     }
     return g;
+  }
+
+  // Boom-slot: lege Group waarin fillTreeSlot per plaatsing een soort hangt.
+  makeTreeSlot() {
+    const slot = new THREE.Group();
+    slot.userData.tree = null;
+    return slot;
+  }
+
+  // Hangt een clone van template tpl in het slot (null = procedurele boom).
+  // Clones delen geometrie: wisselen kost alleen een paar Object3D's.
+  fillTreeSlot(slot, tpl, scale) {
+    const cur = slot.userData.tree;
+    if (!tpl) {
+      if (!cur || !cur.userData.proc) {
+        if (cur) slot.remove(cur);
+        slot.userData.tree = this.makeProcTree();
+        slot.add(slot.userData.tree);
+      }
+    } else if (!cur || cur.userData.tpl !== tpl) {
+      if (cur) {
+        slot.remove(cur);
+        // procedurele boom: eigen geometrie opruimen (materialen zijn gedeeld)
+        if (cur.userData.proc) cur.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+      }
+      const t = cloneDecor(tpl);
+      t.userData.tpl = tpl;
+      slot.userData.tree = t;
+      slot.add(t);
+    }
+    slot.userData.tree.rotation.y = this.rand(0, Math.PI * 2);
+    slot.scale.setScalar(scale);
+  }
+
+  // Procedureel boompje (kegels of bol op een stam, of een struik) — alleen
+  // zolang/als de decor-modellen niet geladen zijn.
+  makeProcTree() {
+    const { trunk: trunkMat, pine: pineMat, leaf: leafMat, bush: bushMat } = this.procTreeMats;
+    const rand = this.rand;
+    const t = new THREE.Group();
+    t.userData.proc = true;
+    t.scale.setScalar(2.2); // modellen zijn op ware grootte, dit boompje niet
+    const kind = rand(0, 1);
+    if (kind < 0.22) {
+      for (let i = 0; i < 3; i++) {
+        const blob = new THREE.Mesh(new THREE.SphereGeometry(rand(0.35, 0.55), 8, 6), bushMat);
+        blob.scale.y = 0.75;
+        blob.position.set(rand(-0.35, 0.35), rand(0.2, 0.4), rand(-0.35, 0.35));
+        blob.castShadow = true;
+        t.add(blob);
+      }
+      return t;
+    }
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.2, 7), trunkMat);
+    trunk.position.y = 0.6;
+    trunk.castShadow = true;
+    t.add(trunk);
+    if (kind < 0.61) {
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.9 - i * 0.22, 1.0, 8), pineMat);
+        cone.position.y = 1.3 + i * 0.62;
+        cone.castShadow = true;
+        t.add(cone);
+      }
+    } else {
+      const blob = new THREE.Mesh(new THREE.SphereGeometry(0.95, 9, 7), leafMat);
+      blob.position.y = 1.9;
+      blob.castShadow = true;
+      t.add(blob);
+    }
+    return t;
+  }
+
+  // Gebouwkeuze per plek: op de cols chalets, een mas of kerk en heel af en
+  // toe het weerstation; bij publiekszones het dorp (vakwerk, mairie, café,
+  // kerk); onderweg alles behalve het weerstation. Nooit 2× hetzelfde achter
+  // elkaar.
+  pickBuilding(list, climb, zone) {
+    const w = (name) => {
+      if (/weerstation/.test(name)) return climb ? 0.6 : 0;
+      if (/chalet/.test(name)) return climb ? 3 : 0.6;
+      if (climb) return /mas|dorpskerk|stadsmuur/.test(name) ? 1 : 0.25;
+      if (zone === 'publiek' || zone === 'sprint') {
+        return /vakwerk|roze|smal|mairie|hoekpand|dorpskerk/.test(name) ? 2 : 0.5;
+      }
+      return 1;
+    };
+    const cands = list.filter((t) => t !== this.buildingPrev);
+    const pool = cands.length ? cands : list;
+    let total = 0;
+    for (const t of pool) total += w(t.name);
+    let roll = this.rand(0, total);
+    let chosen = pool[pool.length - 1];
+    for (const t of pool) {
+      roll -= w(t.name);
+      if (roll <= 0) { chosen = t; break; }
+    }
+    this.buildingPrev = chosen;
+    return chosen;
   }
 
   // Frans dorpshuisje: gevel-texture op een box, piramidedak, schoorsteen.
@@ -1788,11 +2042,19 @@ export class World {
       if (cl.position.x > 170) cl.position.x = -170;
     }
     // Publiek juicht: op-en-neer springen + zwaaiende armen (pivot op schouder).
+    // Modelarmen (spectators.glb) hebben userData.wave en zwaaien om de
+    // kijkas (x); links en rechts in tegenfase, dus symmetrisch juichen.
     for (const w of this.wavers) {
-      w.g.position.y = Math.max(0, Math.sin(time * 2.4 + w.phase)) * 0.14;
+      if (!w.g.parent || !w.g.parent.visible) continue;
+      w.g.position.y = (w.g.userData.baseY || 0) + Math.max(0, Math.sin(time * 2.4 + w.phase)) * (w.bounce ?? 0.14);
       if (w.arms) {
         for (const a of w.arms) {
-          a.rotation.z = a.userData.base + Math.sin(time * 5.2 + w.phase + a.userData.o) * a.userData.amp;
+          if (a.userData.wave !== undefined) {
+            const o = a.name.endsWith('L') ? 0 : Math.PI;
+            a.rotation.x = Math.sin(time * 5.2 + w.phase + o) * a.userData.wave;
+          } else {
+            a.rotation.z = a.userData.base + Math.sin(time * 5.2 + w.phase + a.userData.o) * a.userData.amp;
+          }
         }
       }
     }
@@ -1813,6 +2075,7 @@ export class World {
     this.roadChunks.update(playerZ, 80);
     this.grassChunks.update(playerZ, 80);
     this.trees.update(playerZ, 45);
+    this.shrubs.update(playerZ, 40);
     this.sunflowers.update(playerZ, 60);
     this.spectators.update(playerZ);
     this.hedges.update(playerZ, 20);
