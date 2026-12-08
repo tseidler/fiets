@@ -34,14 +34,25 @@ const DRAIN_GAIN = 0.7; // leeglopen: 70% van het verschil boven het basiswattag
 export const DRAFT_RELIEF = 1.3;
 const RECOVER_GAIN = 2.5; // bijvullen gaat sneller dan leeglopen (arcade)
 
-// Uit de wind rijden (draften): vlak achter een andere renner tot DRAFT_MAX
-// minder luchtweerstand. Afstanden zijn hart-op-hart (een fiets is ~1.7 m):
-// vol effect tot DRAFT_FULL m, daarna aflopend tot 0 op DRAFT_LEN m;
-// zijwaarts vol tot 0.35 m naast de as, 0 vanaf DRAFT_W.
+// Uit de wind rijden (draften). Achter elke renner ligt een beschutte
+// driehoek (fuik) met de punt bij die renner: halve breedte WEDGE_W0 +
+// WEDGE_SLOPE × afstand (op 2 m erachter ~1 m naar elke kant, op 6 m ~2 m).
+// Midden in de fuik de meeste beschutting, naar de randen zacht minder; in
+// de lengte vol tot DRAFT_FULL m (hart-op-hart, een fiets is ~1.7 m) en dan
+// aflopend tot 0 op DRAFT_LEN m. Eén renner geeft tot DRAFT_MAX minder
+// luchtweerstand; meerdere renners vóór je (in het peloton) tellen op tot
+// DRAFT_PACK_MAX.
 export const DRAFT_MAX = 0.35;
+export const DRAFT_PACK_MAX = 0.45;
 const DRAFT_FULL = 2.4;
-const DRAFT_LEN = 7;
-const DRAFT_W = 0.95;
+const DRAFT_LEN = 8;
+const WEDGE_W0 = 0.45;
+const WEDGE_SLOPE = 0.28;
+
+// Kasseien: hogere rolweerstand, des te meer naarmate de fiets er slechter
+// op rijdt (paveGrip): racefiets (0.45) ~×6, MTB (0.85) ~×2.4. Op 300 W zakt
+// een racefiets op het vlakke van ~52 naar ~38 km/u.
+const PAVE_ROLL = 9;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -54,16 +65,18 @@ export function riderSpec(char, bike) {
     staminaJ: char.stamina * 1000,
     cda: char.cda * bike.aero,
     crr: bike.crr,
+    paveRoll: 1 + (1 - bike.paveGrip) * PAVE_ROLL, // rolweerstandsfactor op kasseien
   };
 }
 
 // Netto versnelling (m/s²) bij vermogen P (W), snelheid v (m/s) en helling
 // slope (dh/dz). dragMul schaalt rol- en luchtweerstand (sprintzone),
-// aeroMul alleen de luchtweerstand (uit de wind, zie draftFactor).
-export function accel(spec, P, v, slope = 0, dragMul = 1, aeroMul = 1) {
+// aeroMul alleen de luchtweerstand (uit de wind, zie packDraft), rollMul
+// alleen de rolweerstand (kasseien: spec.paveRoll).
+export function accel(spec, P, v, slope = 0, dragMul = 1, aeroMul = 1, rollMul = 1) {
   const cos = 1 / Math.sqrt(1 + slope * slope);
   const grade = spec.mass * G * slope * cos * GRADE_SCALE;
-  const roll = spec.mass * G * cos * spec.crr;
+  const roll = spec.mass * G * cos * spec.crr * rollMul;
   const aero = 0.5 * RHO * spec.cda * AERO_SCALE * v * Math.abs(v) * aeroMul;
   return (P / Math.max(v, V_MIN) - grade - (roll + aero) * dragMul) / spec.mass;
 }
@@ -75,45 +88,48 @@ export function jumpVy(speed, slope, jumpMod) {
 }
 
 // Een tijdstap voor de snelheid (nooit negatief, nooit boven V_MAX).
-export function stepSpeed(spec, P, v, slope, dt, dragMul = 1, aeroMul = 1) {
-  return clamp(v + accel(spec, P, v, slope, dragMul, aeroMul) * dt, 0, V_MAX);
+export function stepSpeed(spec, P, v, slope, dt, dragMul = 1, aeroMul = 1, rollMul = 1) {
+  return clamp(v + accel(spec, P, v, slope, dragMul, aeroMul, rollMul) * dt, 0, V_MAX);
 }
 
 // Vermogen dat nodig is om snelheid v vast te houden (computer-renners).
-export function powerFor(spec, v, slope = 0, aeroMul = 1) {
+export function powerFor(spec, v, slope = 0, aeroMul = 1, rollMul = 1) {
   const cos = 1 / Math.sqrt(1 + slope * slope);
-  const F = spec.mass * G * (slope * cos * GRADE_SCALE + cos * spec.crr) +
+  const F = spec.mass * G * (slope * cos * GRADE_SCALE + cos * spec.crr * rollMul) +
     0.5 * RHO * spec.cda * AERO_SCALE * v * v * aeroMul;
   return Math.max(0, F * v);
 }
 
-// Luchtweerstandsfactor (1 = vol in de wind) voor een renner die dz meter
-// achter en dx meter naast een ander rijdt.
-export function draftFactor(dz, dx) {
-  if (dz <= 1 || dz >= DRAFT_LEN) return 1; // naast elkaar: geen beschutting
-  const lat = Math.abs(dx);
-  if (lat >= DRAFT_W) return 1;
+// Beschutting (0..1) voor een renner die dz meter achter en dx meter naast
+// een ander rijdt: binnen de fuik, midden vol, randen en verte zacht minder.
+export function draftShelter(dz, dx) {
+  if (dz <= 1 || dz >= DRAFT_LEN) return 0; // naast elkaar: geen beschutting
+  const w = WEDGE_W0 + WEDGE_SLOPE * dz;
+  const u = Math.abs(dx) / w;
+  if (u >= 1) return 0;
   const fz = dz <= DRAFT_FULL ? 1 : 1 - (dz - DRAFT_FULL) / (DRAFT_LEN - DRAFT_FULL);
-  const fx = lat <= 0.35 ? 1 : 1 - (lat - 0.35) / (DRAFT_W - 0.35);
-  return 1 - DRAFT_MAX * fz * fx;
+  return fz * (1 - u * u);
 }
 
-// Beste (laagste) factor achter een van de anderen; others: [{z, x}].
-export function bestDraft(z, x, others) {
+// Luchtweerstandsfactor (1 = vol in de wind) achter één andere renner.
+export function draftFactor(dz, dx) {
+  return 1 - DRAFT_MAX * draftShelter(dz, dx);
+}
+
+// Luchtweerstandsfactor achter de anderen samen (others: [{z, x}]): elke
+// renner vóór je neemt een deel van de wind weg, tot DRAFT_PACK_MAX.
+export function packDraft(z, x, others) {
   let f = 1;
-  for (const o of others) {
-    const d = draftFactor(o.z - z, o.x - x);
-    if (d < f) f = d;
-  }
-  return f;
+  for (const o of others) f *= 1 - DRAFT_MAX * draftShelter(o.z - z, o.x - x);
+  return Math.max(1 - DRAFT_PACK_MAX, f);
 }
 
 // Evenwichtssnelheid bij constant vermogen (bisectie) — voor tests en afstemming.
-export function steadySpeed(spec, P, slope = 0) {
+export function steadySpeed(spec, P, slope = 0, rollMul = 1) {
   let lo = 0, hi = V_MAX;
   for (let i = 0; i < 60; i++) {
     const mid = (lo + hi) / 2;
-    if (accel(spec, P, Math.max(mid, V_MIN), slope) > 0) lo = mid;
+    if (accel(spec, P, Math.max(mid, V_MIN), slope, 1, 1, rollMul) > 0) lo = mid;
     else hi = mid;
   }
   return lo;

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newBrain, decide, gapTarget } from '../src/botBrain.js';
-import { riderSpec, RiderEngine, stepSpeed, bestDraft } from '../src/physics.js';
+import { riderSpec, RiderEngine, stepSpeed, packDraft } from '../src/physics.js';
 import { BOTS, bikeById } from '../src/data.js';
 import { RNG } from '../src/rng.js';
 
@@ -18,7 +18,7 @@ function bot(id, z, x = 0, speed = 12) {
 function ride(me, lead, secs, ctx = {}) {
   const dt = 0.05;
   for (let t = 0; t < secs; t += dt) {
-    me.draft = bestDraft(me.z, me.x, [lead]);
+    me.draft = packDraft(me.z, me.x, [lead]);
     const act = decide(me, me.brain, { slope: 0, toFinish: Infinity, riders: [me, lead], obstacles: [], ...ctx }, dt);
     me.x = act.tx;
     me.speed = stepSpeed(me.spec, me.engine.step(dt), me.speed, 0, dt, 1, me.draft);

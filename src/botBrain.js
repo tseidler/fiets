@@ -42,7 +42,7 @@ export function newBrain(style, rng) {
 }
 
 // me: {z, x, speed, draft, jumpMod, spec, engine}; ctx: {slope, toFinish, riders,
-// obstacles, roadHalf}. Riders zijn alle renners (incl. speler en me zelf) met
+// obstacles, roadHalf, rollMul (kasseien)}. Riders zijn alle renners (incl. speler en me zelf) met
 // {z, x, speed, crashed}. Geeft {tx, jump, brake} terug en zet de doelwattage.
 export function decide(me, b, ctx, dt) {
   const { spec, engine } = me;
@@ -89,7 +89,7 @@ export function decide(me, b, ctx, dt) {
       const vWant = Math.max(0, lead.speed + (err > 0 ? Math.min(3, Math.sqrt(2 * 0.6 * err)) : err * 0.8));
       brake = me.speed > vWant + 0.4 ? Math.min(3, (me.speed - vWant) * 2) : 0;
       const vRef = Math.max(me.speed, 3);
-      P = powerFor(spec, vWant, ctx.slope, me.draft) + (vWant - me.speed) * spec.mass * 1.2 * vRef;
+      P = powerFor(spec, vWant, ctx.slope, me.draft, ctx.rollMul ?? 1) + (vWant - me.speed) * spec.mass * 1.2 * vRef;
       if (powerFor(spec, lead.speed, ctx.slope, 1) < tempoW * 0.6 && dz < 6) {
         // Voorganger rijdt duidelijk trager dan zijn eigen tempo (zelfs in de
         // wind zou hij dat met 60% van zijn tempowattage halen): erlangs.

@@ -1,7 +1,7 @@
 // node --test tests/ — vermogen, snelheid en stamina (src/physics.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { riderSpec, steadySpeed, RiderEngine, EXHAUST_FRAC, RECOVER_FRAC, V_MAX, draftFactor, powerFor } from '../src/physics.js';
+import { riderSpec, steadySpeed, RiderEngine, EXHAUST_FRAC, RECOVER_FRAC, V_MAX, draftFactor, powerFor, packDraft } from '../src/physics.js';
 import { zoneWidth, rampWidth, ROAD_W } from '../src/terrain.js';
 import { RNG } from '../src/rng.js';
 import { CHARACTERS, bikeById } from '../src/data.js';
@@ -104,4 +104,31 @@ test('wegbreedte: meestal standaard, soms smal of breed, nooit breder dan 8 m', 
   assert.equal(rampWidth(7, 5.5, 100, 140), 5.5);
   const mid = rampWidth(7, 5.5, 100, 120);
   assert.ok(mid < 7 && mid > 5.5);
+});
+
+test('uit de wind is een fuik: verder achter de voorste renner ook schuin erachter beschut', () => {
+  assert.equal(draftFactor(2, 1.2), 1); // vlak erachter: smal
+  assert.ok(draftFactor(5, 1.2) < 0.95); // verder erachter: breder
+  assert.ok(draftFactor(2, 0.5) < 0.8); // halve meter naast de as nog flink beschut
+  assert.ok(draftFactor(2, 0) < draftFactor(2, 0.5)); // midden het meest
+});
+
+test('midden in het peloton meer beschutting dan achter één renner, begrensd', () => {
+  const one = packDraft(0, 0, [{ z: 2, x: 0 }]);
+  const bunch = packDraft(0, 0, [{ z: 2, x: 0 }, { z: 2.5, x: -0.8 }, { z: 4.5, x: 0.6 }, { z: 4.8, x: -0.4 }]);
+  assert.ok(bunch < one);
+  assert.ok(bunch >= 0.55 - 1e-9);
+});
+
+test('kasseien remmen af maar niemand staat stil', () => {
+  for (const id of ['jaune', 'peak']) {
+    const s = riderSpec(char('jef'), bikeById(id));
+    const flat = kmh(steadySpeed(s, 300, 0));
+    const pave = kmh(steadySpeed(s, 300, 0, s.paveRoll));
+    assert.ok(pave < flat && pave > 30, `${id}: ${flat.toFixed(0)} → ${pave.toFixed(0)} km/u`);
+  }
+  const race = riderSpec(char('jef'), bikeById('jaune'));
+  const mtb = riderSpec(char('jef'), bikeById('peak'));
+  // De MTB verliest relatief minder op de kasseien.
+  assert.ok(steadySpeed(mtb, 300, 0, mtb.paveRoll) / steadySpeed(mtb, 300, 0) > steadySpeed(race, 300, 0, race.paveRoll) / steadySpeed(race, 300, 0));
 });

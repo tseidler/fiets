@@ -4,7 +4,7 @@
 // valpartijen, uit-de-wind-rijden, duwen bij contact en het klassement.
 import { CHARACTERS, BOTS, BIKES } from './data.js';
 import { buildRig } from './models.js';
-import { riderSpec, RiderEngine, stepSpeed, jumpVy, bestDraft, powerFor } from './physics.js';
+import { riderSpec, RiderEngine, stepSpeed, jumpVy, packDraft, powerFor } from './physics.js';
 import { newBrain, decide, BOT_STEER } from './botBrain.js';
 
 const GRAVITY = 22; // zelfde als game.js
@@ -91,7 +91,7 @@ export class Peloton {
     const others = [];
     for (const b of this.bots) if (b !== r && !b.crashed) others.push(b);
     if (player && player !== r && !player.crashed) others.push(player);
-    return bestDraft(r.z, r.x, others);
+    return packDraft(r.z, r.x, others);
   }
 
   update(dt, player, riding) {
@@ -137,13 +137,14 @@ export class Peloton {
     } else {
       act = decide(b, b.brain, {
         slope, toFinish, riders: this.riders, obstacles: this.world.obstacles.active,
-        roadHalf: t.roadWidthAt(b.z) / 2,
+        roadHalf: t.roadWidthAt(b.z) / 2, rollMul: b.onPave ? b.spec.paveRoll : 1,
       }, dt);
     }
     const P = b.engine.step(dt, true, b.draft);
     const zn = this.world.course.zoneAt(b.z);
+    // Kasseien (vorige frame bepaald): hogere rolweerstand.
     b.speed = b.grounded
-      ? stepSpeed(b.spec, P, b.speed, slope, dt, zn.fx.drag || 1, b.draft)
+      ? stepSpeed(b.spec, P, b.speed, slope, dt, zn.fx.drag || 1, b.draft, b.onPave ? b.spec.paveRoll : 1)
       : stepSpeed(b.spec, 0, b.speed, 0, dt, zn.fx.drag || 1, b.draft);
     if (act.brake > 0) b.speed = Math.max(0, b.speed - act.brake * dt);
     if (P > 15 && b.speed > 0.5) {
@@ -175,12 +176,13 @@ export class Peloton {
       b.y = t.heightAt(b.z);
     }
 
-    // Kasseien remmen ook de computer-renners af; botsingen = vallen.
+    // Kasseien onthouden (rolweerstand hierboven); botsingen = vallen.
     if (b.invuln > 0) b.invuln -= dt;
+    b.onPave = false;
     for (const o of this.world.obstacles.active) {
       const dz = b.z - o.z;
       if (o.pave) {
-        if (Math.abs(dz) < o.d / 2 && b.grounded) b.speed -= b.speed * 0.55 * 2 * dt;
+        if (Math.abs(dz) < o.d / 2 && b.grounded) b.onPave = true;
       } else if (
         b.invuln <= 0 && Math.abs(dz) < o.d / 2 + 0.45 && b.y - o.oy < o.h - 0.06 &&
         b.x + RIDER_HW > o.xa && b.x - RIDER_HW < o.xb

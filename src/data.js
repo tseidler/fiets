@@ -70,8 +70,8 @@ export const BIKE_MODELS = {
 
 // 10 fietsen: 5 racefietsen + 5 mountainbikes.
 // mass = gewicht (kg), aero = luchtweerstandsfactor (×cda van de renner),
-// crr = rolweerstand, jump = sprongkracht-factor, paveGrip = snelheidsbehoud
-// op kasseien (0..1), model = sleutel in BIKE_MODELS.
+// crr = rolweerstand, jump = sprongkracht-factor, paveGrip = hoe goed hij
+// over kasseien rolt (0..1; bepaalt de extra rolweerstand, zie physics.js), model = sleutel in BIKE_MODELS.
 export const BIKES = [
   {
     id: 'rosso', name: 'Rosso Corsa', type: 'race', model: 'cinelli', color: 0xd62828,

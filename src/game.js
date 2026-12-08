@@ -375,8 +375,9 @@ export class Race {
       // In de lucht geen aandrijving en geen helling, alleen weerstand.
       // Achter een andere renner: minder luchtweerstand.
       this.draft = this.peloton.draftFor(this, this);
+      // Kasseien (vorige frame bepaald): hogere rolweerstand, zie physics.js.
       this.speed = this.grounded
-        ? stepSpeed(this.spec, P, this.speed, slope, dt, zn.fx.drag || 1, this.draft)
+        ? stepSpeed(this.spec, P, this.speed, slope, dt, zn.fx.drag || 1, this.draft, this.onPave ? this.spec.paveRoll : 1)
         : stepSpeed(this.spec, 0, this.speed, 0, dt, zn.fx.drag || 1, this.draft);
       if (braking) this.speed = Math.max(0, this.speed - BRAKE_DECEL * dt);
       if (!braking && pedalW > 15 && this.speed > 0.5) {
@@ -408,9 +409,8 @@ export class Race {
           sfx.fanfare();
         }
       }
-      // Kasseien remmen af (racefiets veel meer dan MTB)
+      // Kasseien: schudden en stof (de vertraging zit in de rolweerstand).
       if (this.onPave && this.grounded) {
-        this.speed -= this.speed * (1 - this.bike.paveGrip) * 2.0 * dt;
         this.shake = Math.max(this.shake, Math.min(0.25, this.speed * 0.02));
         // stofspoor achter het achterwiel, meer naarmate je harder gaat
         const cx = this.terrain.curveAt(this.z - 0.5) + this.x;
