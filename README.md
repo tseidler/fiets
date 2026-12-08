@@ -20,6 +20,7 @@ Open daarna http://localhost:5173 in Chrome.
 | **Spatie** | Springen over obstakels |
 | **V** | Wissel camerastandpunt (veraf / dichtbij / zijkant / zijkant dichtbij) |
 | **P** | Pauze |
+| **Q** | Beeldkwaliteit hoog / laag |
 | **Esc** | Terug naar menu |
 | **← →** / **Enter** | Kiezen en bevestigen in de menu's |
 
@@ -38,9 +39,13 @@ Open daarna http://localhost:5173 in Chrome.
 - Renner: `public/models/rider.glb`, gegenereerd door `tools/bikes/build_rider.py` (`blender -b -P tools/bikes/build_rider.py`). `src/rider.js` zet de lichaamsdelen in de houding van de gekozen fiets (bekken op het zadel, handen op het stuur, voeten op de pedalen).
 - Decor langs de weg: vier GLB's in `public/models/decor/`, elk gebouwd door een Blender-script in `tools/decor/` (gedeelde bouwstenen in `tools/decor/lib.py`):
   - `build_spectators.py` → `spectators.glb`: twintig toeschouwers (vlaggen, duivel, bananenpak, bolletjestrui, kinderen...) met losse armen die in het spel zwaaien.
-  - `build_vegetation.py` → `vegetation.glb`: platanen, populieren, cipressen, sparren, eiken, berk, olijfboom, struiken, lavendel en bloemen.
+  - `build_trees.py` → `vegetation.glb`: realistische bomen met bladkaarten (platanen, populieren, cipressen, sparren, eiken, linde, berk, olijfboom), struiken, lavendel, bloemen en bosrand-impostors voor de heuvels.
+  - `build_landscape.py` → `landscape.glb`: bergmassieven (Alpen, kalksteen, Pyreneeën) en beboste heuvels voor de verte.
+  - `build_props.py` → `props.glb`: strobalen, boomstam, pionnen, wegafzetting, dranghekken, balises, km-stenen, vangrail, hekken, stenen muren, ronde balen en een vlaggenmast.
   - `build_buildings.py` → `buildings.glb`: tien gebouwen (vakwerkhuizen, kerk, mairie, hoekpand met café, stadsmuur, chalet, mas, weerstation).
   - `build_vehicles.py` → `vehicles.glb`: campers, retrobus, caravan, stationwagen met fietsen, frietkraam en een tentkamp.
 
   Opnieuw bouwen: `blender -b -P tools/decor/build_<naam>.py` (voeg `-- --render` toe voor previews). `src/envModels.js` laadt ze; `src/world.js` kiest per plek wat er komt (naaldbomen op de cols, platanen in de allées, het dorp bij publiekszones).
+- Grondtexturen (PBR, naadloos): `public/textures/`, gemaakt door `tools/textures/build_textures.py` (`blender -b -P tools/textures/build_textures.py`).
+- Beeld: `src/render.js` (lucht, omgevingslicht, nevel, post-processing; toets **Q** wisselt hoog/laag), `src/grass.js` (3D-gras), `src/groundMaterial.js` (grond, berm, kasseien) en `terrain.groundHeight` (heuvels naast de weg).
 - Fysica (zwaartekracht, sprong, uitrollen): `src/game.js`

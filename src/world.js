@@ -1037,6 +1037,36 @@ export class World {
       }
     );
 
+    // Bosranden (impostor-strips van 40 m) op de heuvels verderop, zodat de
+    // hellingen bebost ogen zonder duizenden echte bomen.
+    const bosrand = decorTemplates('vegetation', (t) => t.userData.kind === 'bosrand');
+    if (bosrand.length) {
+      this.forests = new Scroller(scene, 26, 55,
+        () => {
+          const g = new THREE.Group();
+          for (let i = 0; i < 2; i++) {
+            const c = cloneDecor(bosrand[i % bosrand.length]);
+            c.userData.dz = i * 38;
+            g.add(c);
+          }
+          return g;
+        },
+        (obj, z) => {
+          const side = rand(0, 1) < 0.5 ? -1 : 1;
+          obj.visible = rand(0, 1) < 0.75;
+          const dx = side * rand(48, 260);
+          for (const c of obj.children) {
+            const cz = z + c.userData.dz + rand(-8, 8);
+            const cx = this.terrain.curveAt(cz) + dx + rand(-10, 10);
+            c.position.set(cx, this.terrain.groundHeight(cx, cz) - 1.0, cz);
+            c.rotation.y = Math.atan(this.terrain.curveSlopeAt(cz)) + (side > 0 ? Math.PI : 0) + rand(-0.3, 0.3);
+            c.scale.setScalar(rand(0.8, 1.25));
+          }
+        },
+        -100
+      );
+    }
+
     // Bermbeplanting: struiken, bloeiende heesters, wilde bloemen en af en toe
     // een lavendelveldje, los tussen de bomen door.
     this.shrubs = new Scroller(scene, 14, 26,
@@ -2228,6 +2258,7 @@ export class World {
     this.grassChunks.update(playerZ, 80);
     this.trees.update(playerZ, 45);
     this.shrubs.update(playerZ, 40);
+    if (this.forests) this.forests.update(playerZ, 120);
     this.sunflowers.update(playerZ, 60);
     this.spectators.update(playerZ);
     this.hedges.update(playerZ, 20);

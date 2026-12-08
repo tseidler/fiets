@@ -146,7 +146,12 @@ function prepare(root, set) {
         m.side = THREE.FrontSide;
         m.userData.shared = true;
         if (DETAIL[set]) addDetail(m, DETAIL[set]);
-        if (set === 'vegetation') addWind(m);
+        if (set === 'vegetation') {
+          addWind(m);
+          // bladkaarten: alpha-to-coverage geeft met MSAA zachte randen en
+          // voorkomt dat kruinen in de verte door mipmapping uitdunnen
+          if (m.alphaTest > 0) m.alphaToCoverage = true;
+        }
         if (set === 'landscape') addFarHaze(m);
       }
     }

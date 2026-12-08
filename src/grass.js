@@ -17,7 +17,7 @@ const OUTER = 26;
 function clumpGeometry(rand) {
   const BLADES = 6;
   const pos = [], col = [], nor = [], idx = [];
-  const base = new THREE.Color(0x24481a), tip = new THREE.Color(0x86ab4a);
+  const base = new THREE.Color(0x2c4319), tip = new THREE.Color(0x8f9c4e);
   for (let b = 0; b < BLADES; b++) {
     const a = rand() * Math.PI * 2;
     const r = rand() * 0.12;
