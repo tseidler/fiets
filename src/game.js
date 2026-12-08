@@ -18,6 +18,7 @@ const SLOPE_ACCEL = 9.0; // helling↔snelheid-koppeling (apart houden voor play
 // precies naar zijn topsnelheid toe kruipt. Bergop wint de helling het deels.
 // J vasthouden = remmen (en freewheelen: de benen staan stil).
 const AUTO_PEDAL_INTERVAL = 0.28;
+const JUMP_BUFFER = 0.18; // s dat een te vroege spatie onthouden wordt
 const BRAKE_DECEL = 6.5; // m/s² — stevig, maar geen salto over het stuur
 // Power-ups (zie powerups.js). BOOST: top ×2 gedurende 5 s. FEATHER: 1.5×
 // spronghoogte (hoogte ~ vy², dus vy × √1.5) gedurende 10 s, met vy-cap zodat
@@ -129,6 +130,7 @@ export class Race {
     this.hearts = 3;
     this.jumpsCleared = 0;
     this.jHeld = false;
+    this.jumpBuf = 0;
     this.rideTime = 0;
     this.pedalPhase = 0;
     this.pedalTarget = 0;
@@ -210,19 +212,29 @@ export class Race {
       if (this.phase === 'riding' && this.speed > 3) sfx.brake();
       return;
     }
+    // Spatie onthouden we kort (JUMP_BUFFER): wie net vóór de landing of het
+    // einde van een val drukt, springt alsnog zodra het kan — anders voelt
+    // springen traag omdat de druk stilletjes wegvalt.
+    if (e.code === 'Space' && !this.paused && this.phase === 'riding' && (this.crashed || !this.grounded)) {
+      this.jumpBuf = JUMP_BUFFER;
+      return;
+    }
     if (this.phase !== 'riding' || this.crashed || this.paused) return;
 
     if (e.code === 'KeyF') { this.useItem(); return; }
-    if (e.code === 'Space' && this.grounded) {
-      this.grounded = false;
-      // Bergop werkt als schans; bergaf geen aftrek (obstakels blijven haalbaar).
-      const s = this.terrain.slopeAt(this.z);
-      let vy = (6.6 + Math.min(this.speed, 16) * 0.07) * this.jumpMod + Math.max(0, s) * this.speed;
-      // Veertje: 1.5× spronghoogte ⇒ vy × √1.5; cap houdt de renner in beeld.
-      if (this.featherT > 0) vy = Math.min(13, vy * Math.sqrt(1.5));
-      this.vy = vy;
-      sfx.jump();
-    }
+    if (e.code === 'Space') this.jump();
+  }
+
+  jump() {
+    this.jumpBuf = 0;
+    this.grounded = false;
+    // Bergop werkt als schans; bergaf geen aftrek (obstakels blijven haalbaar).
+    const s = this.terrain.slopeAt(this.z);
+    let vy = (6.6 + Math.min(this.speed, 16) * 0.07) * this.jumpMod + Math.max(0, s) * this.speed;
+    // Veertje: 1.5× spronghoogte ⇒ vy × √1.5; cap houdt de renner in beeld.
+    if (this.featherT > 0) vy = Math.min(13, vy * Math.sqrt(1.5));
+    this.vy = vy;
+    sfx.jump();
   }
 
   // Effectieve topsnelheid: paddestoel-boost verdubbelt hem tijdelijk.
@@ -409,6 +421,10 @@ export class Race {
         return;
       }
 
+      if (this.jumpBuf > 0) {
+        this.jumpBuf -= dt;
+        if (this.grounded) this.jump();
+      }
       if (!this.grounded) {
         this.vy -= GRAVITY * dt;
         this.y += this.vy * dt;
@@ -597,6 +613,7 @@ export class Race {
     this.sun.position.set(curveHere + this.sunOff[0], hHere + this.sunOff[1], this.z + 22 + this.sunOff[2]);
 
     this.world.update(this.z, dt, this.time);
+    this.post.tick(this.rawDt ?? dt);
     this.dust.update(dt);
 
     // HUD — in etappe-modus telt de teller in "echte" kilometers naar de finish

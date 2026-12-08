@@ -182,7 +182,7 @@ export class PostFX {
     const high = this.quality === 'hoog';
     this.gtao.enabled = high;
     this.bloom.enabled = high;
-    this.renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 2) : 1);
+    this.scale = 1; // dynamische resolutieschaal (zie tick)
     this.resize();
   }
 
@@ -193,10 +193,36 @@ export class PostFX {
     return this.quality;
   }
 
+  // Pixelbudget: op een Retina-scherm (5-6 MP) kost de volle resolutie met
+  // AO en bloom te veel frametijd, en lage fps = trage besturing. We
+  // renderen daarom op hooguit MAX_PIXELS en schalen dynamisch verder omlaag
+  // als de frametijd het vraagt.
   resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const budget = this.quality === 'hoog' ? 2.6e6 : 2.0e6;
+    const pr = Math.min(window.devicePixelRatio, 2, Math.sqrt(budget / (w * h))) * this.scale;
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h);
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.composer.setPixelRatio(1);
     this.composer.setSize(size.x, size.y);
+    // AO op halve resolutie: nauwelijks zichtbaar, scheelt het meeste.
+    this.gtao.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
+  }
+
+  // Dynamische resolutie: gemiddelde frametijd per seconde; boven ~19 ms
+  // (onder ~52 fps) 12% minder pixels, ruim onder 10 ms weer omhoog.
+  tick(dt) {
+    this._acc = (this._acc || 0) + dt;
+    this._n = (this._n || 0) + 1;
+    if (this._acc < 1) return;
+    const avg = this._acc / this._n;
+    this._acc = 0;
+    this._n = 0;
+    let sc = this.scale;
+    if (avg > 0.019 && sc > 0.55) sc = Math.max(0.55, sc * 0.88);
+    else if (avg < 0.0105 && sc < 1) sc = Math.min(1, sc * 1.08);
+    if (sc !== this.scale) { this.scale = sc; this.resize(); }
   }
 
   render() {
@@ -209,5 +235,6 @@ export class PostFX {
     this.bloom.dispose();
     // Pixelratio terug voor de showroom.
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 }
