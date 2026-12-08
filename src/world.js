@@ -1699,7 +1699,9 @@ export class World {
 
   // Dichte publieksrij links+rechts (x ±4.4) over 12 m, als instanced meshes.
   makeHedgeRow() {
-    const specs = decorTemplates('spectators');
+    // Lichte versies voor de dichte, samengevoegde haag (als die er zijn).
+    const lo = decorTemplates('spectators_lo');
+    const specs = lo.length ? lo : decorTemplates('spectators');
     if (!specs.length) return this.makeHedgeRowProcedural();
     // Dichte rij echte toeschouwers aan beide kanten over 12 m, statisch en
     // samengevoegd tot één mesh per materiaal (een paar draw calls per haag).

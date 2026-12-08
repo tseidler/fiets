@@ -8,6 +8,7 @@ import { buildRig, disposeObject } from './models.js';
 import { PU_DEFS } from './powerups.js';
 import { buildSky, PostFX } from './render.js';
 import { farHaze } from './envModels.js';
+import { DustFX } from './fx.js';
 import { sfx } from './audio.js';
 
 const GRAVITY = 22;
@@ -105,6 +106,7 @@ export class Race {
     this.scene.fog = new THREE.FogExp2(this.skyFx.horizon, amb.haze);
     farHaze.value = amb.haze * 0.09; // verre bergen: dunnere luchtperspectief-nevel
     this.post = new PostFX(renderer, this.scene, this.camera, this.skyFx.grade);
+    this.dust = new DustFX(this.scene);
     this.world.grass.setVisible(this.post.quality === 'hoog');
     this.rig = buildRig(char, bike);
     // Voertuig-conventie: eerst yaw (bocht), dan pitch (helling), dan roll
@@ -393,6 +395,9 @@ export class Race {
       if (this.onPave && this.grounded) {
         this.speed -= this.speed * (1 - this.bike.paveGrip) * 2.0 * dt;
         this.shake = Math.max(this.shake, Math.min(0.25, this.speed * 0.02));
+        // stofspoor achter het achterwiel, meer naarmate je harder gaat
+        const cx = this.terrain.curveAt(this.z - 0.5);
+        this.dust.trail(dt, 4 + this.speed * 0.8, cx, this.terrain.heightAt(this.z - 0.5), this.z - 0.5);
       }
       this.z += this.speed * dt;
       this.maxSpeed = Math.max(this.maxSpeed, this.speed);
@@ -413,6 +418,7 @@ export class Race {
           this.vy = 0;
           this.grounded = true;
           this.shake = Math.max(this.shake, 0.25);
+          this.dust.burst(this.terrain.curveAt(this.z), h, this.z);
           sfx.land();
         }
       } else {
@@ -591,6 +597,7 @@ export class Race {
     this.sun.position.set(curveHere + this.sunOff[0], hHere + this.sunOff[1], this.z + 22 + this.sunOff[2]);
 
     this.world.update(this.z, dt, this.time);
+    this.dust.update(dt);
 
     // HUD — in etappe-modus telt de teller in "echte" kilometers naar de finish
     this.hud.speed.textContent = String(Math.round(this.speed * 3.6));

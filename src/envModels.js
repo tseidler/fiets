@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SETS = {
   spectators: 'models/decor/spectators.glb',
+  spectators_lo: 'models/decor/spectators_lo.glb', // zelfde mensen, minder driehoeken (publiekshaag)
   vegetation: 'models/decor/vegetation.glb',
   buildings: 'models/decor/buildings.glb',
   vehicles: 'models/decor/vehicles.glb',
@@ -19,7 +20,7 @@ const SETS = {
 };
 
 // name → template, per set (volgorde zoals in de GLB)
-const templates = { spectators: [], vegetation: [], buildings: [], vehicles: [], landscape: [], props: [] };
+const templates = { spectators: [], spectators_lo: [], vegetation: [], buildings: [], vehicles: [], landscape: [], props: [] };
 
 // Detailshader voor vertexkleur-decor (geen UV's nodig): ruis in
 // wereldruimte op drie schalen geeft kleur- en ruwheidsvariatie (verweerde
@@ -37,11 +38,15 @@ const DETAIL = {
   buildings: { amp: 1.0, bump: 0.012, grime: 1.0 },
   vehicles: { amp: 0.45, bump: 0.004, grime: 0.6 },
   spectators: { amp: 0.18, bump: 0.0, grime: 0.0 },
+  spectators_lo: { amp: 0.18, bump: 0.0, grime: 0.0 },
   props: { amp: 0.25, bump: 0.002, grime: 0.3 },
 };
 
 function addDetail(mat, cfg) {
   if (mat.userData.detail || mat.alphaTest > 0 || mat.transparent) return;
+  // Getextureerde materialen hebben hun eigen structuur: alleen nog wat
+  // grootschalige variatie en vuil, geen extra korrel of bobbels.
+  if (mat.map) cfg = { amp: cfg.amp * 0.35, bump: 0, grime: cfg.grime };
   mat.userData.detail = true;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uAmp = { value: cfg.amp };
