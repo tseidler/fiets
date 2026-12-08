@@ -19,7 +19,7 @@ import {
 // Maten: moeten gelijk zijn aan tools/bikes/build_rider.py.
 const UPPER = 0.29, FORE = 0.30, THIGH = 0.43, SHIN = 0.43;
 const SHOULDER = [0.175, 0.465, 0.02];
-const NECK = [0.0, 0.555, 0.03];
+const NECK = [0.0, 0.53, 0.0];
 const HIP_X = 0.095;
 const HIP_ABOVE_SADDLE = 0.08; // heupgewricht boven het zadeloppervlak
 const HEAD_PITCH = 0.12; // absolute hoofdhoek: blik vooruit, iets omlaag

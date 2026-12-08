@@ -9,7 +9,7 @@ z vooruit). src/rider.js hangt ze in een skelet en zet de houding per fiets
 (romphoek, arm-IK naar het stuur, been-IK naar de pedalen).
 
   Torso        oorsprong = midden tussen de heupgewrichten, rechtop langs +y.
-               Schoudergewrichten op (±0.175, 0.465, 0.02), nek op (0, 0.555, 0.03).
+               Schoudergewrichten op (±0.175, 0.465, 0.02), nek op (0, 0.53, 0.0).
   Head         oorsprong = nekgewricht; hals, gezicht, helm, bril, riempjes.
   UpperArmL/R  van schouder (0) naar elleboog (0, -0.29, 0).
   ForearmL/R   van elleboog (0) tot en met de pols.
@@ -59,8 +59,10 @@ OUT = os.path.normpath(os.path.join(HERE, '..', '..', 'public', 'models', 'rider
 
 UPPER, FORE, THIGH, SHIN = 0.29, 0.30, 0.43, 0.43
 SHOULDER = (0.175, 0.465, 0.02)
-NECK = (0.0, 0.555, 0.03)
+NECK = (0.0, 0.53, 0.0)
+NECK_LIFT = 0.006  # het hoofd is gebouwd rond het oude, hogere nekgewricht en schuift zoveel omhoog
 JERSEY_H0, JERSEY_H = -0.105, 0.70  # v-bereik van de trui-UV
+COLLAR_TILT = 0.8  # helling van de kraag naar achteren (rad)
 X = Vector((1, 0, 0))
 Y = Vector((0, 1, 0))
 
@@ -343,6 +345,7 @@ class Part:
     def __init__(self, name):
         self.name = name
         self.layers = []
+        self.lift = 0.0  # alles zoveel omhoog schuiven ná het kleuren
 
     def add(self, bm, mat, uv=None, col=None, caps=(), cap_mat=None, recalc=True):
         ml = [mat] if not isinstance(mat, list) else mat
@@ -399,6 +402,9 @@ class Part:
             c = col((sx * v.co.x, -v.co.y, v.co.z), v.normal) if col else (1.0, 1.0, 1.0)
             a = v[ao]
             v[cl] = (c[0] * a, c[1] * a, c[2] * a, 1.0)
+        if self.lift:
+            for v in big.verts:
+                v.co.z += self.lift
         me = bpy.data.meshes.new(name or self.name)
         big.to_mesh(me)
         big.free()
@@ -445,7 +451,7 @@ def puck(mb, c, n, r, h, m, segs=16, bevel=0.25):
 # schouderlijn → nekaanzet. Koershouding: bolle rug, platte buik.
 TORSO = [(0.0, -0.10, 0.22, 0.14), (-0.008, -0.04, 0.322, 0.222), (-0.014, 0.05, 0.312, 0.212),
          (-0.032, 0.15, 0.27, 0.186), (-0.048, 0.26, 0.29, 0.2), (-0.048, 0.36, 0.33, 0.218),
-         (-0.034, 0.45, 0.352, 0.19), (-0.008, 0.52, 0.235, 0.148), (0.016, 0.572, 0.13, 0.118)]
+         (-0.034, 0.45, 0.352, 0.19), (-0.012, 0.52, 0.235, 0.14), (-0.01, 0.555, 0.16, 0.12)]
 
 
 def torso_body(t, upper=True):
@@ -462,9 +468,13 @@ def torso_body(t, upper=True):
         t.ell((sx * 0.08, -0.03, 0.474), (0.085, 0.058, 0.03), rot=(0, sx * 20, 0))  # monnikskapspier
         t.ell((sx * 0.15, 0.01, 0.46), (0.053, 0.06, 0.054))  # schouder onder de mouwkop
     if upper:
-        # kraag
-        t.limb([(0, 0.01, 0.55), (0, 0.016, 0.575), (0, 0.02, 0.6)], [0.134, 0.128, 0.126], [0.128, 0.124, 0.122],
-               segs=24, per=3)
+        # nauwsluitende kraag rond het nekgewricht. De renner kijkt altijd
+        # vooruit, dus het hoofd staat t.o.v. de romp 0.5 (MTB) tot 1.1 rad
+        # (tijdrit) achterover: de kraag helt daarom 0.8 rad naar achteren en
+        # is net wijder dan de hals, zodat keel → kraag → borst één lijn is.
+        ax = (-math.sin(COLLAR_TILT), math.cos(COLLAR_TILT))
+        t.limb([(0, NECK[2] + ax[0] * k, NECK[1] + ax[1] * k) for k in (-0.014, 0.006, 0.025)], 0.118, 0.118,
+               segs=24, per=1)
 
 
 def torso(coll, m):
@@ -472,12 +482,9 @@ def torso(coll, m):
     hem_co, hem_no = (0, 0, 0.004), (0, -0.085, 0.21)
     jv = lambda h: (h - JERSEY_H0) / JERSEY_H  # noqa: E731
     jb, caps = shell(torso_body, grow=0.002, voxel=0.0035, n=6200, smooth=36,
-                     clips=[(hem_co, hem_no, True), ((0, 0.02, 0.579), (0, 0.12, -1), True)])
+                     clips=[(hem_co, hem_no, True)])
     juv = uv_cyl(jv, cs=-0.02, seam='left')
     p.add(jb, m['jersey'], uv=juv, caps=caps, cap_mat=m['bib'])
-    for f in caps:  # de kraagopening blijft truistof, alleen de zoom is donker
-        if f.calc_center_median().z > 0.4:
-            f.material_index = 0
     tree = BVHTree.FromBMesh(jb)
     bb_, _ = shell(lambda t: torso_body(t, False), voxel=0.004, n=1500, smooth=10, clips=[((0, 0, 0.06), (0, 0, -1), False)])
     p.add(bb_, m['bib'], uv=uv_cyl(lambda h: h * 4))
@@ -568,8 +575,10 @@ def head_skin(t):
     t.ell(F(0.091, 0, -0.052), (0.022, 0.012, 0.0085))
     t.ell(F(0.087, 0, -0.068), (0.019, 0.0105, 0.008))
     # hals: bol in het nekgewricht, slanke kolom naar de schedel (kaak steekt er strak overheen)
-    t.ball((0, 0, 0), 0.058, segs=24, rings=14)
-    t.limb([(0, -0.006, -0.02), (0, -0.002, 0.05), (0, 0.004, 0.115)], [0.112, 0.098, 0.096], [0.116, 0.104, 0.104],
+    # (bol en kolom blijven binnen de kraag en de borst van de romp: geen
+    # huid die bij een achterover gekanteld hoofd onder de halslijn uitpuilt)
+    t.ball((0, 0, -NECK_LIFT), 0.044, segs=24, rings=14)
+    t.limb([(0, -0.002, -NECK_LIFT), (0, -0.002, 0.05), (0, 0.004, 0.115)], [0.1, 0.098, 0.096], [0.104, 0.104, 0.104],
            segs=24, per=4)
 
 
@@ -650,6 +659,7 @@ def helmet_carve(bm):
 
 def head(coll, m):
     p = Part('Head')
+    p.lift = NECK_LIFT
     face_w = lambda co: 0.22 if (-co.y - CS > 0.045 and co.z < CH + 0.06) else (0.5 if co.z > 0.12 else 1.0)  # noqa: E731
     up = (RIM_CO[0], RIM_CO[1], RIM_CO[2] + 0.02)
     sk, _ = shell(head_skin, voxel=0.0017, n=7000, smooth=14, smooth2=5, weight=face_w, pre=head_carve,
@@ -753,7 +763,7 @@ def head(coll, m):
         if poly.material_index == li:
             for vi in poly.vertices:
                 co = me.vertices[vi].co
-                t = sstep(0.213, 0.158, co.z)
+                t = sstep(0.213, 0.158, co.z - NECK_LIFT)
                 c = mix3(mix3((0.16, 0.3, 0.85), (0.75, 0.25, 0.5), min(1, t * 2)), (1.0, 0.55, 0.15), max(0, t * 2 - 1))
                 cols[vi].color = (c[0], c[1], c[2], 1.0)
     return o
