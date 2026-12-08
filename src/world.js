@@ -1970,6 +1970,12 @@ export class World {
 
   // Finish-boog voor etappes: rode pilaren, geblokte ARRIVÉE-banner, vlaggen.
   makeFinishGate() {
+    const fg = this.makeModelArch(['A_finish']);
+    if (fg) {
+      this.showArchModel(fg, 'A_finish');
+      fg.userData.banner.material.map = bannerTexture('ARRIVÉE', 'arrivee');
+      return fg;
+    }
     const g = new THREE.Group();
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0xd81e05, roughness: 0.6 });
     for (const s of [-1, 1]) {
@@ -1994,7 +2000,49 @@ export class World {
     return g;
   }
 
+  // Opblaasbogen en truss-portalen uit arches.glb. Elke boog krijgt alle
+  // varianten (gedeelde geometrie) en toont de variant die bij de stijl van
+  // het spandoek past; het spandoek zelf blijft een canvas-vlak op het
+  // anker uit het model. De modellen kijken in Blender naar -Y = spel +z,
+  // dus een halve slag gedraaid zodat de voorkant naar de renner kijkt.
+  makeModelArch(names) {
+    const g = new THREE.Group();
+    const models = {};
+    for (const n of names) {
+      const tpl = decorTemplates('arches', (t) => t.name === n)[0];
+      if (!tpl) continue;
+      const m = cloneDecor(tpl);
+      m.rotation.y = Math.PI;
+      m.visible = false;
+      g.add(m);
+      models[n] = m;
+    }
+    if (!Object.keys(models).length) return null;
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 0.8 }));
+    banner.rotation.y = Math.PI; // naar de naderende renner gericht
+    g.add(banner);
+    g.userData = { banner, models };
+    return g;
+  }
+
+  showArchModel(arch, name) {
+    const { models, banner } = arch.userData;
+    const m = models[name] || Object.values(models)[0];
+    for (const x of Object.values(models)) x.visible = x === m;
+    const [bx, by, bz] = m.userData.banner || [0, 4.0, 0];
+    const [bw, bh] = m.userData.bannerSize || [ROAD_W + 2, 1.2];
+    // halve slag gedraaid: (x, y, z) → (-x, y, -z); iets vóór het doek
+    banner.position.set(-bx, by, -bz - 0.08);
+    banner.scale.set(bw, bh, 1);
+  }
+
   makeArch(index) {
+    const ma = this.makeModelArch(['A_opblaas_rood', 'A_opblaas_geel', 'A_opblaas_bolletjes', 'A_start']);
+    if (ma) {
+      ma.userData.textIndex = index;
+      this.setArchText(ma, index);
+      return ma;
+    }
     const g = new THREE.Group();
     const pillarMat = new THREE.MeshStandardMaterial({ color: 0x2b2f3a, roughness: 0.7 });
     for (const s of [-1, 1]) {
@@ -2027,6 +2075,12 @@ export class World {
   }
 
   applyBanner(arch, text, style) {
+    if (arch.userData.models) {
+      const pickName = text === 'GRAND DÉPART' ? 'A_start'
+        : style === 'flamme' ? 'A_opblaas_rood'
+          : style === 'polka' ? 'A_opblaas_bolletjes' : 'A_opblaas_geel';
+      this.showArchModel(arch, pickName);
+    }
     const banner = arch.userData.banner;
     if (banner.material.map) banner.material.map.dispose();
     banner.material.map = bannerTexture(text, style);

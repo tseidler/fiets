@@ -17,10 +17,11 @@ const SETS = {
   vehicles: 'models/decor/vehicles.glb',
   landscape: 'models/decor/landscape.glb',
   props: 'models/decor/props.glb',
+  arches: 'models/decor/arches.glb',
 };
 
 // name → template, per set (volgorde zoals in de GLB)
-const templates = { spectators: [], spectators_lo: [], vegetation: [], buildings: [], vehicles: [], landscape: [], props: [] };
+const templates = { spectators: [], spectators_lo: [], vegetation: [], buildings: [], vehicles: [], landscape: [], props: [], arches: [] };
 
 // Detailshader voor vertexkleur-decor (geen UV's nodig): ruis in
 // wereldruimte op drie schalen geeft kleur- en ruwheidsvariatie (verweerde
@@ -40,6 +41,7 @@ const DETAIL = {
   spectators: { amp: 0.18, bump: 0.0, grime: 0.0 },
   spectators_lo: { amp: 0.18, bump: 0.0, grime: 0.0 },
   props: { amp: 0.25, bump: 0.002, grime: 0.3 },
+  arches: { amp: 0.2, bump: 0.0, grime: 0.2 },
 };
 
 function addDetail(mat, cfg) {
