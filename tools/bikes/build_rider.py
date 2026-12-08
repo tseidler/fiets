@@ -466,7 +466,12 @@ def torso_body(t, upper=True):
         t.ell((sx * 0.04, -0.104, 0.27), (0.034, 0.022, 0.15))  # rugstrekkers langs de ruggengraat
         t.ell((sx * 0.086, -0.108, 0.38), (0.062, 0.02, 0.085), rot=(-6, 0, -sx * 12))  # schouderblad
         t.ell((sx * 0.08, -0.03, 0.474), (0.085, 0.058, 0.03), rot=(0, sx * 20, 0))  # monnikskapspier
-        t.ell((sx * 0.15, 0.01, 0.46), (0.053, 0.06, 0.054))  # schouder onder de mouwkop
+        # schouder: de kop rond het gewricht hoort bij de truistof (raglan),
+        # zodat hij naadloos uit de monnikskapspier loopt; de bovenarm draait
+        # er met een bijna even grote bol in
+        t.ell((sx * 0.15, 0.01, 0.46), (0.053, 0.058, 0.052))
+        t.ell((sx * SHOULDER[0], SHOULDER[2], SHOULDER[1] - 0.002), (0.0515, 0.054, 0.053), segs=24, rings=14)
+        t.ell((sx * 0.125, -0.005, 0.484), (0.065, 0.05, 0.026), rot=(0, sx * 14, 0))  # schouderdak
     if upper:
         # nauwsluitende kraag rond het nekgewricht. De renner kijkt altijd
         # vooruit, dus het hoofd staat t.o.v. de romp 0.5 (MTB) tot 1.1 rad
@@ -488,13 +493,6 @@ def torso(coll, m):
     tree = BVHTree.FromBMesh(jb)
     bb_, _ = shell(lambda t: torso_body(t, False), voxel=0.004, n=1500, smooth=10, clips=[((0, 0, 0.06), (0, 0, -1), False)])
     p.add(bb_, m['bib'], uv=uv_cyl(lambda h: h * 4))
-    # schouderkoppen (deltaspier) in mouwstof, rond het schoudergewricht
-    def caps_src(t):
-        for sx in (-1, 1):
-            t.ell((sx * 0.176, 0.02, 0.463), (0.0575, 0.06, 0.06), segs=24, rings=14)
-            t.ell((sx * 0.148, 0.012, 0.466), (0.06, 0.062, 0.052), rot=(0, sx * 25, 0))
-    sb, _ = shell(caps_src, voxel=0.004, n=900, smooth=14)
-    p.add(sb, m['sleeve'], uv=uv_cyl(lambda h: 0.6 + (h - 0.4) * 3))
     # zoomband onderaan de trui (anti-slip) en rits met trekker
     hb, hc = shell(torso_body, grow=0.0034, voxel=0.0035, n=3000, smooth=36,
                    clips=[(hem_co, hem_no, True), ((0, 0, 0.026), (0, 0.085, -0.21), True)])
@@ -773,9 +771,9 @@ def head(coll, m):
 
 def upper_arm_src(t):
     t.limb([(0, 0, 0.0), (0, 0.004, -0.07), (0, 0.004, -0.15), (0, 0.0, -0.23), (0, 0, -UPPER)],
-           [0.1, 0.092, 0.084, 0.075, 0.07], [0.1, 0.094, 0.086, 0.076, 0.07], segs=20, per=5)
-    t.ball((0, 0, 0), 0.055, segs=24, rings=14)
-    t.ell((0.006, 0.0, -0.045), (0.046, 0.05, 0.075))  # deltaspier
+           [0.094, 0.09, 0.084, 0.075, 0.07], [0.094, 0.092, 0.086, 0.076, 0.07], segs=20, per=5)
+    t.ball((0, 0, 0), 0.0485, segs=24, rings=14)
+    t.ell((0.004, 0.0, -0.05), (0.045, 0.048, 0.08))  # deltaspier: loopt taps uit in de arm
     t.ell((0.0, 0.013, -0.145), (0.034, 0.034, 0.09))  # biceps
     t.ell((0.004, -0.014, -0.125), (0.035, 0.034, 0.1))  # triceps
     t.ball((0, 0, -UPPER), 0.0375, segs=20, rings=12)
