@@ -3,6 +3,9 @@
 // (object pooling + Scrollers) zodat het parcours eindeloos is.
 import * as THREE from 'three';
 import { Powerups } from './powerups.js';
+import { buildRig, disposeObject } from './models.js';
+import { hasRiderModel } from './rider.js';
+import { BIKES, CHARACTERS } from './data.js';
 import { cloneDecor, decorTemplates, mergeStatic, windUniforms } from './envModels.js';
 import { GrassField } from './grass.js';
 import { cobbleMaterial, groundMaterial, roadMaterial, shoulderMaterial } from './groundMaterial.js';
@@ -550,8 +553,26 @@ class Obstacles {
       }
       g.add(actor);
     } else if (id === 'pileup') {
-      // Valpartij: 3-5 gevallen renners met fietsen plat op het asfalt.
+      // Valpartij: 3-5 gevallen renners met fietsen plat op het asfalt —
+      // de echte renner- en fietsmodellen (buildRig), op hun zij, nog in de
+      // pedalen, met willekeurige trui en fiets.
       const n = 3 + Math.floor(this.rng.next() * 3);
+      if (hasRiderModel()) {
+        for (let i = 0; i < n; i++) {
+          const ch = CHARACTERS[Math.floor(this.rng.next() * CHARACTERS.length)];
+          const bk = BIKES[Math.floor(this.rng.next() * BIKES.length)];
+          const rig = buildRig(ch, bk);
+          rig.userData.animate(0, { phase: this.rng.next() * Math.PI * 2, speed: 0 });
+          rig.rotation.z = (this.rng.next() < 0.5 ? 1 : -1) * Math.PI * 0.47;
+          rig.position.y = 0.22;
+          const u = new THREE.Group();
+          u.add(rig);
+          u.position.set(-2.3 + (i * 4.6) / Math.max(1, n - 1) + this.rng.range(-0.3, 0.3), 0, this.rng.range(-0.9, 0.9));
+          u.rotation.y = this.rng.next() * Math.PI * 2;
+          g.add(u);
+        }
+        return g;
+      }
       for (let i = 0; i < n; i++) {
         const u = new THREE.Group();
         const jer = this.mats.jerseys[Math.floor(this.rng.next() * this.mats.jerseys.length)];
@@ -718,9 +739,7 @@ class Obstacles {
   dispose() {
     for (const list of Object.values(this.pool)) {
       for (const obj of list) {
-        obj.traverse((o) => {
-          if (o.geometry && !o.userData.shared) o.geometry.dispose();
-        });
+        disposeObject(obj); // respecteert gedeelde templates (fietsen, decor)
       }
     }
     for (const m of Object.values(this.mats)) {
