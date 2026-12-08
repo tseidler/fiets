@@ -42,6 +42,7 @@ Open daarna http://localhost:5173 in Chrome.
   - `build_trees.py` → `vegetation.glb`: realistische bomen met bladkaarten (platanen, populieren, cipressen, sparren, eiken, linde, berk, olijfboom), struiken, lavendel, bloemen en bosrand-impostors voor de heuvels.
   - `build_landscape.py` → `landscape.glb`: bergmassieven (Alpen, kalksteen, Pyreneeën) en beboste heuvels voor de verte.
   - `build_props.py` → `props.glb`: strobalen, boomstam, pionnen, wegafzetting, dranghekken, balises, km-stenen, vangrail, hekken, stenen muren, ronde balen en een vlaggenmast.
+  - `build_arches.py` → `arches.glb`: opblaasbogen (rood, geel, bolletjes) en truss-portalen voor Grand Départ en finish; het spel zet de spandoektekst op het anker uit het model.
   - `build_buildings.py` (+ `texlib.py` voor de PBR-texturen) → `buildings.glb`: tien gebouwen (vakwerkhuizen, kerk, mairie, hoekpand met café, stadsmuur, chalet, mas, weerstation).
   - `build_vehicles.py` → `vehicles.glb`: campers, retrobus, caravan, stationwagen met fietsen, frietkraam en een tentkamp.
 
