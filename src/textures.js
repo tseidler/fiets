@@ -130,13 +130,13 @@ const RJ_SY = 1.29;
 const rjY = (h) => (1 - (h + 0.105) / 0.7) * RJ;
 
 export function riderJerseyTexture(kind) {
-  const t = makeTex(`rjersey2:${kind}`, RJ, RJ, (g) => {
+  const t = makeTex(`rjersey3:${kind}`, RJ, RJ, (g) => {
     const dark = kind === 'green' ? '#ffffff' : '#14161c';
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, RJ, RJ);
     // zijpanelen onder de armen, met platte naden
     g.fillStyle = JERSEY_SIDE[kind] ?? '#e0e0e0';
-    for (const x of [0, 512, 1024]) g.fillRect(x - 44, rjY(0.4), 88, RJ);
+    for (const x of [0, 512, 1024]) g.fillRect(x - 44, rjY(0.3), 88, RJ);
     if (kind === 'polka') {
       g.fillStyle = '#e02020';
       for (let y = 0; y < 14; y++) {
@@ -151,7 +151,7 @@ export function riderJerseyTexture(kind) {
     g.lineWidth = 2;
     for (const x of [44, 468, 556, 980]) {
       g.beginPath();
-      g.moveTo(x, rjY(0.4));
+      g.moveTo(x, rjY(0.3));
       g.lineTo(x, RJ);
       g.stroke();
     }
@@ -200,15 +200,16 @@ export function riderJerseyTexture(kind) {
 
 // Mouwstof (schouderkop + bovenarm): truikleur, bolletjes bij de bergtrui.
 export function sleeveTexture(kind) {
-  const t = makeTex(`rsleeve:${kind}`, 256, 256, (g) => {
+  const t = makeTex(`rsleeve2:${kind}`, 256, 256, (g) => {
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, 256, 256);
     if (kind === 'polka') {
       g.fillStyle = '#e02020';
-      for (let y = 0; y < 6; y++) {
-        for (let x = 0; x < 6; x++) {
+      // zelfde maat als op de romp: de mouw is 0.30 m rond en 0.20 m lang
+      for (let y = 0; y < 5; y++) {
+        for (let x = 0; x < 5; x++) {
           g.beginPath();
-          g.arc(x * 43 + (y % 2 ? 21 : 0), y * 43 + 20, 10, 0, Math.PI * 2);
+          g.ellipse(x * 64 + (y % 2 ? 32 : 0), y * 64 + 24, 14, 21, 0, 0, Math.PI * 2);
           g.fill();
         }
       }

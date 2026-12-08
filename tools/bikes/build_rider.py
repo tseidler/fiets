@@ -62,7 +62,7 @@ SHOULDER = (0.175, 0.465, 0.02)
 NECK = (0.0, 0.53, 0.0)
 NECK_LIFT = 0.006  # het hoofd is gebouwd rond het oude, hogere nekgewricht en schuift zoveel omhoog
 JERSEY_H0, JERSEY_H = -0.105, 0.70  # v-bereik van de trui-UV
-COLLAR_TILT = 0.8  # helling van de kraag naar achteren (rad)
+COLLAR_TILT = 0.95  # helling van de kraag naar achteren (rad)
 X = Vector((1, 0, 0))
 Y = Vector((0, 1, 0))
 
@@ -233,12 +233,13 @@ def shell(build, grow=0.0, voxel=0.003, n=2000, smooth=3, clips=(), weight=None,
 
 # ------------------------------------------------------------------ UV's
 
-def uv_cyl(tfn, cx=0.0, cs=0.0, seam='back'):
+def uv_cyl(tfn, cx=0.0, cs=0.0, seam='back', warp=None):
     """Cilindrische UV rond de verticale as door (cx, cs). seam='back': u = 0
     achter, 0.25 rechts van de renner, 0.5 voor, 0.75 links; seam='left': u = 0
     aan de linkerzij van de renner, 0.25 op de rug. In beide gevallen loopt u
     van buitenaf gezien naar rechts op (tekst leesbaar, ook op gespiegelde delen). tfn(h) → v (Blender-v, 0 = onderkant canvas
-    bij flipY=false: canvas-y = (1 - v) · hoogte)."""
+    bij flipY=false: canvas-y = (1 - v) · hoogte). warp(u, co) → (u, v)
+    vervangt tfn voor een plaatselijk aangepaste afbeelding."""
     def fn(bm, uvl, mir):
         x0, y0 = (cx if mir else -cx), -cs
         if seam == 'back':
@@ -257,7 +258,7 @@ def uv_cyl(tfn, cx=0.0, cs=0.0, seam='back'):
                     u -= 1
                 elif uc - u > 0.5:
                     u += 1
-                lp[uvl].uv = (u, tfn(lp.vert.co.z))
+                lp[uvl].uv = warp(u, lp.vert.co) if warp else (u, tfn(lp.vert.co.z))
     return fn
 
 
@@ -475,10 +476,10 @@ def torso_body(t, upper=True):
     if upper:
         # nauwsluitende kraag rond het nekgewricht. De renner kijkt altijd
         # vooruit, dus het hoofd staat t.o.v. de romp 0.5 (MTB) tot 1.1 rad
-        # (tijdrit) achterover: de kraag helt daarom 0.8 rad naar achteren en
+        # (tijdrit) achterover: de kraag helt daarom ruim 0.9 rad naar achteren en
         # is net wijder dan de hals, zodat keel → kraag → borst één lijn is.
         ax = (-math.sin(COLLAR_TILT), math.cos(COLLAR_TILT))
-        t.limb([(0, NECK[2] + ax[0] * k, NECK[1] + ax[1] * k) for k in (-0.014, 0.006, 0.025)], 0.118, 0.118,
+        t.limb([(0, NECK[2] + ax[0] * k, NECK[1] + ax[1] * k) for k in (-0.014, 0.002, 0.015)], 0.116, 0.116,
                segs=24, per=1)
 
 
@@ -488,7 +489,21 @@ def torso(coll, m):
     jv = lambda h: (h - JERSEY_H0) / JERSEY_H  # noqa: E731
     jb, caps = shell(torso_body, grow=0.002, voxel=0.0035, n=6200, smooth=36,
                      clips=[(hem_co, hem_no, True)])
-    juv = uv_cyl(jv, cs=-0.02, seam='left')
+
+    def shoulder_warp(u, co):
+        """Over de schouder ligt de stof bijna horizontaal: een zuiver
+        cilindrische afbeelding rekt het patroon daar uit. Daarom loopt v
+        naar buiten toe door alsof je langs de mouw afdaalt, en wordt u rond
+        de zijnaad (u = 0 / 0.5) opgerekt met de grotere straal — bolletjes
+        blijven rond en even groot als op de romp."""
+        ax, h = abs(co.x), co.z
+        x0 = 0.12
+        w = sstep(0.33, 0.40, h) * sstep(x0 - 0.02, x0 + 0.04, ax)
+        r = math.hypot(co.x, co.y - 0.02)
+        u0 = round(u * 2) / 2
+        u = u0 + (u - u0) * (1 + w * (max(r, 0.143) / 0.143 - 1))
+        return (u, jv(h - w * max(0.0, ax - x0)))
+    juv = uv_cyl(jv, cs=-0.02, seam='left', warp=shoulder_warp)
     p.add(jb, m['jersey'], uv=juv, caps=caps, cap_mat=m['bib'])
     tree = BVHTree.FromBMesh(jb)
     bb_, _ = shell(lambda t: torso_body(t, False), voxel=0.004, n=1500, smooth=10, clips=[((0, 0, 0.06), (0, 0, -1), False)])
@@ -499,14 +514,14 @@ def torso(coll, m):
     p.add(hb, m['gripper'], caps=hc, cap_mat=m['gripper'])
     d = MB('d')
     zp = []
-    for i in range(30):
+    for i in range(28):  # tot onder de kraag: geen trekker die voor de keel uitsteekt
         h = 0.04 + i * 0.019
         hit = project(tree, (0, 0.6, h), (0, -1, 0))
         if hit and hit[1].y < -0.2:
             zp.append((0.0, -hit[0].y + 0.0006, h))
     sweep(d, zp, 0.007, 0.0028, m['zipper'], segs=6, ex=3, per=1, ref=X)
     top = zp[-1]
-    sweep(d, [(0, top[1] + 0.003, top[2] - 0.002), (0, top[1] + 0.006, top[2] - 0.022)], 0.006, 0.0025, m['zipper'],
+    sweep(d, [(0, top[1] + 0.0016, top[2] - 0.002), (0, top[1] + 0.003, top[2] - 0.018)], 0.006, 0.002, m['zipper'],
           segs=6, ex=3, per=1, ref=X)
     p.add_mb(d)
     # rugnummer: papier, met vier spelden op de rug geprikt, licht gekreukt
