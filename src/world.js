@@ -3,8 +3,9 @@
 // (object pooling + Scrollers) zodat het parcours eindeloos is.
 import * as THREE from 'three';
 import { Powerups } from './powerups.js';
-import { cloneDecor, decorTemplates, mergeStatic } from './envModels.js';
+import { cloneDecor, decorTemplates, mergeStatic, windUniforms } from './envModels.js';
 import { GrassField } from './grass.js';
+import { cobbleMaterial, groundMaterial, shoulderMaterial } from './groundMaterial.js';
 
 export const ROAD_W = 7;
 
@@ -121,70 +122,6 @@ function asphaltTextures() {
   return { map, bump };
 }
 
-// Gras met kleurvlekken, sprietjes en sporadische bloemetjes; alles wordt
-// gewrapt getekend (9 kopieën) zodat de tile naadloos blijft.
-function grassTexture() {
-  const t = canvasTexture(512, 512, (g, w, h) => {
-    g.fillStyle = '#67a24c';
-    g.fillRect(0, 0, w, h);
-    const wrap = (fn, x, y) => {
-      for (const dx of [0, -w, w]) for (const dy of [0, -h, h]) fn(x + dx, y + dy);
-    };
-    // Grote zachte kleurvlekken geven het veld diepte.
-    const tints = ['#5c9743', '#72b258', '#568e3e', '#7cbd63', '#639b4a'];
-    g.globalAlpha = 0.22;
-    for (let i = 0; i < 70; i++) {
-      g.fillStyle = tints[i % tints.length];
-      const x = Math.random() * w;
-      const y = Math.random() * h;
-      const r = 18 + Math.random() * 55;
-      wrap((px, py) => {
-        g.beginPath();
-        g.arc(px, py, r, 0, Math.PI * 2);
-        g.fill();
-      }, x, y);
-    }
-    g.globalAlpha = 1;
-    // Grassprieten: korte streepjes, licht en donker door elkaar.
-    g.lineWidth = 1.2;
-    for (let i = 0; i < 700; i++) {
-      const x = Math.random() * w;
-      const y = Math.random() * h;
-      const len = 3 + Math.random() * 6;
-      const lean = (Math.random() - 0.5) * 3;
-      g.strokeStyle = Math.random() < 0.5 ? 'rgba(140,200,110,0.5)' : 'rgba(52,96,40,0.5)';
-      wrap((px, py) => {
-        g.beginPath();
-        g.moveTo(px, py);
-        g.lineTo(px + lean, py - len);
-        g.stroke();
-      }, x, y);
-    }
-    // Bloemetjes in de berm.
-    const petals = ['#ffffff', '#ffe066', '#ff8fa3'];
-    for (let i = 0; i < 26; i++) {
-      const x = Math.random() * w;
-      const y = Math.random() * h;
-      g.fillStyle = petals[i % petals.length];
-      wrap((px, py) => {
-        g.beginPath();
-        g.arc(px, py, 1.8, 0, Math.PI * 2);
-        g.fill();
-      }, x, y);
-      g.fillStyle = '#c98a1b';
-      wrap((px, py) => {
-        g.beginPath();
-        g.arc(px, py, 0.7, 0, Math.PI * 2);
-        g.fill();
-      }, x, y);
-    }
-  });
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  return t;
-}
-
 function bannerTexture(text, style) {
   return canvasTexture(1024, 140, (g, w, h) => {
     if (style === 'flamme') {
@@ -241,60 +178,6 @@ function tricolorTexture() {
   });
 }
 
-// Kasseien met lichtval per steen (kleur) en bolle stenen (bump): het reliëf
-// verkoopt de sectie ook zonder geometrie.
-function paveTextures() {
-  const S = 512;
-  const colorC = document.createElement('canvas');
-  colorC.width = colorC.height = S;
-  const bumpC = document.createElement('canvas');
-  bumpC.width = bumpC.height = S;
-  const g = colorC.getContext('2d');
-  const b = bumpC.getContext('2d');
-  g.fillStyle = '#43413d'; // voegen
-  g.fillRect(0, 0, S, S);
-  b.fillStyle = '#2a2a2a';
-  b.fillRect(0, 0, S, S);
-  const cell = S / 12;
-  const rgb = (v) => {
-    const n = Math.max(0, Math.min(255, Math.round(v)));
-    return `rgb(${n},${n},${Math.min(255, n + 5)})`;
-  };
-  for (let y = 0; y < 12; y++) {
-    for (let x = 0; x < 13; x++) {
-      const off = (y % 2) * (cell / 2);
-      const px = x * cell + off - cell + 2 + Math.random() * 2;
-      const py = y * cell + 2 + Math.random() * 2;
-      const pw = cell - 5 - Math.random() * 3;
-      const ph = cell - 5 - Math.random() * 3;
-      const base = 96 + Math.floor(Math.random() * 44);
-      // Steen met lichtval van boven.
-      const grad = g.createLinearGradient(px, py, px, py + ph);
-      grad.addColorStop(0, rgb(base + 30));
-      grad.addColorStop(0.6, rgb(base));
-      grad.addColorStop(1, rgb(base - 26));
-      g.fillStyle = grad;
-      g.beginPath();
-      g.roundRect(px, py, pw, ph, 5);
-      g.fill();
-      // Bump: bolle steen, diepe voegen.
-      const bg = b.createRadialGradient(px + pw / 2, py + ph / 2, 2, px + pw / 2, py + ph / 2, Math.max(pw, ph) * 0.62);
-      bg.addColorStop(0, '#d8d8d8');
-      bg.addColorStop(0.75, '#9a9a9a');
-      bg.addColorStop(1, '#333333');
-      b.fillStyle = bg;
-      b.beginPath();
-      b.roundRect(px, py, pw, ph, 5);
-      b.fill();
-    }
-  }
-  const map = new THREE.CanvasTexture(colorC);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  const bump = new THREE.CanvasTexture(bumpC);
-  bump.anisotropy = 4;
-  return { map, bump };
-}
 
 // Kartonnen supportersborden — hoe schever en huiseliker, hoe beter.
 const SIGN_TEXTS = [
@@ -427,22 +310,31 @@ function barrierTexture() {
   });
 }
 
-// Grindberm: grijs-beige steentjes, tegel = 2 m (repeat in makeShoulder).
-function gravelTexture() {
-  return canvasTexture(256, 256, (g, w, h) => {
-    g.fillStyle = '#8d8676';
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2600; i++) {
-      const x = Math.random() * w, y = Math.random() * h;
-      const r = 0.8 + Math.random() * 2.6;
-      const v = 95 + Math.random() * 95;
-      g.fillStyle = `rgb(${v + 12},${v + 6},${v - 8})`;
-      g.beginPath();
-      g.ellipse(x, y, r, r * (0.6 + Math.random() * 0.4), Math.random() * 3, 0, Math.PI * 2);
-      g.fill();
-    }
-  });
+// Wolkenpluim: zachte fbm-klonten in een ovaal, boven helder en onder
+// grijsblauw (zon van boven), randen met alpha weggezacht.
+function cloudTexture() {
+  const W = 256, H = 128;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 70; i++) {
+    const x = W * (0.18 + Math.random() * 0.64);
+    const y = H * (0.3 + Math.random() * 0.45);
+    const r = 14 + Math.random() * 34;
+    const shade = 200 + Math.round(55 * (1 - y / H)); // onder donkerder
+    const grd = g.createRadialGradient(x, y - r * 0.2, 0, x, y, r);
+    grd.addColorStop(0, `rgba(${shade + 5},${shade + 5},${shade + 10},0.5)`);
+    grd.addColorStop(1, `rgba(${shade},${shade},${shade + 12},0)`);
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
+
 
 // Fans kalken namen en aanmoedigingen op het asfalt van de cols.
 const ROAD_TEXTS = ['ALLEZ JEF', 'PIEN !!', 'BRAM', 'ALLEZ ALLEZ', 'VAS-Y !', 'TERRY', 'CHAPEAU', 'FORZA', 'GO GO GO', 'TOUR ♥'];
@@ -622,7 +514,6 @@ class Obstacles {
     this.pool = {};
     this.nextZ = 120;
     this.justClustered = false;
-    const paveT = paveTextures();
     this.mats = {
       hay: new THREE.MeshStandardMaterial({ color: 0xd9b45b, roughness: 1 }),
       hayEnd: new THREE.MeshStandardMaterial({ color: 0xc29a3f, roughness: 1 }),
@@ -630,7 +521,7 @@ class Obstacles {
       logEnd: new THREE.MeshStandardMaterial({ color: 0xa8845c, roughness: 0.9 }),
       cone: new THREE.MeshStandardMaterial({ color: 0xff6a00, roughness: 0.7 }),
       barrier: new THREE.MeshStandardMaterial({ map: barrierTexture(), roughness: 0.8 }),
-      pave: new THREE.MeshStandardMaterial({ map: paveT.map, bumpMap: paveT.bump, bumpScale: 0.5, roughness: 1 }),
+      pave: cobbleMaterial(),
       post: new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.8 }),
       // Pretobstakels (gedeeld, zodat gepoolde objecten niets lekken)
       fur: new THREE.MeshStandardMaterial({ color: 0x7a4a26, roughness: 1 }),
@@ -919,7 +810,7 @@ class Obstacles {
     }
     for (const m of Object.values(this.mats)) {
       for (const mm of Array.isArray(m) ? m : [m]) {
-        if (mm.map) mm.map.dispose();
+        if (mm.map && !mm.map.userData.shared) mm.map.dispose();
         if (mm.bumpMap) mm.bumpMap.dispose();
         mm.dispose();
       }
@@ -949,23 +840,21 @@ export class World {
     scene.background = new THREE.Color(ambiance.sky);
     scene.fog = new THREE.Fog(ambiance.fog, ambiance.fogNear, ambiance.fogFar);
     this.cloudColor = ambiance.id === 'grijs' ? 0xe8ecf0 : 0xffffff;
+    this.ambianceId = ambiance.id;
 
     // ── Wereld-statische weg- en graschunks die het hoogteveld volgen ──
     // De weg volgt óók de bochtige wegas x(z) (curved-vlag); het gras is
     // 500 m breed rond x=0 en hoeft dus niet mee te buigen (max offset ±55 m).
     const asph = asphaltTextures();
     const roadMat = new THREE.MeshStandardMaterial({ map: asph.map, bumpMap: asph.bump, bumpScale: 0.15, roughness: 0.95 });
-    const grassMat = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 });
+    const grassMat = groundMaterial();
     const placeChunk = (mesh, z) => {
       mesh.position.z = z + 30;
       this.refillChunk(mesh);
     };
     this.roadChunks = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W, 60, roadMat, 0.02, false, true), placeChunk, -120);
     // Grindberm: 1.2 m aan weerszijden, net onder het asfalt (dat ligt erop).
-    const gravel = gravelTexture();
-    gravel.wrapS = gravel.wrapT = THREE.RepeatWrapping;
-    gravel.repeat.set((ROAD_W + 2.4) / 2, 4);
-    this.shoulderMat = new THREE.MeshStandardMaterial({ map: gravel, roughness: 1 });
+    this.shoulderMat = shoulderMaterial(ROAD_W + 2.4);
     this.shoulders = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W + 2.4, 60, this.shoulderMat, 0.012, false, true), placeChunk, -120);
 
     // Op het asfalt gekalkte teksten: op klimmen en in publiekszones.
@@ -2133,19 +2022,35 @@ export class World {
     this.scene.add(this.mountains);
   }
 
+  // Stapelwolken: elke wolk is een tros zachte sprites (procedurele
+  // textuur: helder boven, grijsblauw onder), hoog en ver weg, met een tint
+  // per ambiance. Geen nevel op de wolken zelf (die zouden anders in de
+  // horizonkleur oplossen); in update() drijven ze langzaam mee.
   buildClouds() {
     this.clouds = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({ color: this.cloudColor });
-    for (let i = 0; i < 8; i++) {
+    const tex = cloudTexture();
+    const tint = { middag: 0xffffff, ochtend: 0xfff1df, avond: 0xffd2b0, grijs: 0xd5dbe2 }[this.ambianceId] ?? 0xffffff;
+    const n = this.ambianceId === 'grijs' ? 26 : 16;
+    for (let i = 0; i < n; i++) {
       const cl = new THREE.Group();
-      for (let j = 0; j < 3; j++) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(this.rand(3, 6), 8, 6), mat);
-        puff.scale.set(1.6, 0.55, 1);
-        puff.position.set(j * this.rand(3, 5) - 4, this.rand(-0.5, 0.5), this.rand(-1, 1));
-        cl.add(puff);
+      const puffs = 5 + Math.floor(this.rand(0, 6));
+      const size = this.rand(150, 330);
+      for (let j = 0; j < puffs; j++) {
+        const m = new THREE.SpriteMaterial({
+          map: tex, color: tint, fog: false, depthWrite: false, transparent: true,
+          opacity: this.rand(0.75, 0.95), rotation: this.rand(-0.2, 0.2),
+        });
+        m.color.multiplyScalar(1.35); // onverlichte sprite: iets boven wit, na tone mapping helder
+        const sp = new THREE.Sprite(m);
+        const s = size * this.rand(0.55, 1.0);
+        sp.scale.set(s * 1.6, s * 0.8, 1);
+        sp.position.set((j - puffs / 2) * size * 0.45 + this.rand(-20, 20), this.rand(-12, 18), this.rand(-30, 30));
+        cl.add(sp);
       }
-      cl.position.set(this.rand(-160, 160), this.rand(45, 80), this.rand(-100, 350));
-      cl.userData.drift = this.rand(0.3, 1.0);
+      const d = this.rand(900, 3200);
+      const a = this.rand(-1.2, 1.2) + (this.rand(0, 1) < 0.5 ? 0 : Math.PI);
+      cl.position.set(Math.sin(a) * d * 0.9, this.rand(320, 750), Math.cos(a) * d + 600);
+      cl.userData.drift = this.rand(2, 6);
       this.clouds.add(cl);
     }
     this.scene.add(this.clouds);
@@ -2158,10 +2063,10 @@ export class World {
     const curve = this.terrain.curveAt(playerZ);
     this.mountains.position.set(curve, 0, playerZ);
     this.skirt.position.set(curve, this.terrain.heightAt(playerZ) - 45, playerZ);
-    this.clouds.position.set(curve * 0.6, this.terrain.heightAt(playerZ) * 0.5, playerZ);
+    this.clouds.position.set(curve, this.terrain.heightAt(playerZ) * 0.5, playerZ);
     for (const cl of this.clouds.children) {
       cl.position.x += cl.userData.drift * dt;
-      if (cl.position.x > 170) cl.position.x = -170;
+      if (cl.position.x > 3200) cl.position.x = -3200;
     }
     // Publiek juicht: op-en-neer springen + zwaaiende armen (pivot op schouder).
     // Modelarmen (spectators.glb) hebben userData.wave en zwaaien om de
@@ -2204,6 +2109,7 @@ export class World {
     this.spectators.update(playerZ);
     this.hedges.update(playerZ, 20);
     this.grass.update(playerZ, time);
+    windUniforms.uTime.value = time;
     this.houses.update(playerZ, 60);
     this.vehicles.update(playerZ, 50);
     // 200 m: dekt het banner-snap-venster (tot 176 m vóór de raster-z), anders

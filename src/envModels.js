@@ -19,7 +19,95 @@ const SETS = {
 // name → template, per set (volgorde zoals in de GLB)
 const templates = { spectators: [], vegetation: [], buildings: [], vehicles: [] };
 
-function prepare(root) {
+// Detailshader voor vertexkleur-decor (geen UV's nodig): ruis in
+// wereldruimte op drie schalen geeft kleur- en ruwheidsvariatie (verweerde
+// pleister, steen, stof), een lichte bobbeling via de normaal en vuil onderaan
+// muren. Fijne lagen vervagen met de afstand (geen geflikker).
+const NOISE_GLSL = /* glsl */`
+  float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float dNoise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }`;
+
+const DETAIL = {
+  buildings: { amp: 1.0, bump: 0.012, grime: 1.0 },
+  vehicles: { amp: 0.45, bump: 0.004, grime: 0.6 },
+  spectators: { amp: 0.5, bump: 0.003, grime: 0.0 },
+  props: { amp: 0.7, bump: 0.008, grime: 0.4 },
+};
+
+function addDetail(mat, cfg) {
+  if (mat.userData.detail || mat.alphaTest > 0 || mat.transparent) return;
+  mat.userData.detail = true;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uAmp = { value: cfg.amp };
+    sh.uniforms.uBump = { value: cfg.bump };
+    sh.uniforms.uGrime = { value: cfg.grime };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDW; varying float vDLY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDLY = transformed.y;\nvDW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDW; varying float vDLY;\nuniform float uAmp, uBump, uGrime;' + NOISE_GLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float dDist = length(vViewPosition);
+        float dFade = 1.0 - smoothstep(25.0, 110.0, dDist);
+        float dn1 = dNoise(vDW * 17.0);
+        float dn2 = dNoise(vDW * 2.1);
+        float dn3 = dNoise(vDW * 0.37);
+        float dVar = ((dn1 - 0.5) * 0.12 * dFade + (dn2 - 0.5) * 0.14 + (dn3 - 0.5) * 0.12) * uAmp;
+        diffuseColor.rgb *= 1.0 + dVar;
+        // vuil en vocht onderaan: tot ~1 m boven de voet donkerder
+        diffuseColor.rgb *= mix(1.0 - 0.22 * uGrime * (0.7 + 0.6 * dn2), 1.0, smoothstep(0.35, 1.3, vDLY));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor + (dn2 - 0.5) * 0.2 * uAmp, 0.04, 1.0);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          float dH = (dn1 * 0.6 + dn2 * 0.4) * dFade;
+          vec2 dHdxy = vec2(dFdx(dH), dFdy(dH)) * uBump * 40.0;
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+          vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+          float det = dot(sx, r1);
+          vec3 grad = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2);
+          normal = normalize(abs(det) * normal - grad);
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'decor-detail-' + cfg.amp + '-' + cfg.grime;
+}
+
+// Wind voor beplanting: hoe hoger boven de stamvoet en hoe verder van de
+// stamas, hoe meer een vertex meebeweegt (stam staat stil, kruin en takken
+// wiegen). Fase per boom uit de wereldpositie van zijn oorsprong.
+export const windUniforms = { uTime: { value: 0 } };
+function addWind(mat) {
+  if (mat.userData.wind) return;
+  mat.userData.wind = true;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uTime = windUniforms.uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          vec3 org = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float ph = org.x * 0.21 + org.z * 0.13;
+          float hgt = max(transformed.y, 0.0);
+          float rad = length(transformed.xz);
+          float k = hgt * 0.004 + rad * hgt * 0.0025;
+          float gust = 0.6 + 0.4 * sin(uTime * 0.7 + ph * 0.5);
+          transformed.x += sin(uTime * 1.6 + ph) * k * gust;
+          transformed.z += sin(uTime * 1.25 + ph * 1.7) * k * 0.7 * gust;
+          // bladtrilling in de buitenste kruin
+          transformed.y += sin(uTime * 5.0 + dot(transformed, vec3(3.1, 2.3, 1.7))) * 0.012 * min(rad, 3.0) * step(1.5, hgt);
+        }`);
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
+  mat.customProgramCacheKey = () => key() + '-wind';
+}
+
+function prepare(root, set) {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   root.userData.box = box;
@@ -34,6 +122,8 @@ function prepare(root) {
         // en doeken hebben echte achterkanten), dus backface culling mag aan.
         m.side = THREE.FrontSide;
         m.userData.shared = true;
+        if (DETAIL[set]) addDetail(m, DETAIL[set]);
+        if (set === 'vegetation') addWind(m);
       }
     }
   });
@@ -50,7 +140,7 @@ export async function preloadEnvModels() {
       // Wortelnodes = directe kinderen van de scène (één per model).
       for (const root of [...gltf.scene.children]) {
         root.position.set(0, 0, 0);
-        templates[set].push(prepare(root));
+        templates[set].push(prepare(root, set));
       }
     } catch (e) {
       console.warn(`Decor-set '${url}' niet geladen (${e.message})`);
