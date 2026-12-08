@@ -10,7 +10,9 @@ import { cloneDecor, decorTemplates, mergeStatic, windUniforms } from './envMode
 import { GrassField } from './grass.js';
 import { cobbleMaterial, groundMaterial, roadMaterial, shoulderMaterial } from './groundMaterial.js';
 
-export const ROAD_W = 7;
+import { ROAD_W, zoneWidth, rampWidth } from './terrain.js';
+import { RNG } from './rng.js';
+export { ROAD_W };
 
 function canvasTexture(w, h, draw) {
   const c = document.createElement('canvas');
@@ -324,10 +326,13 @@ export const ZONES = {
 const SPECIALS = ['publiek', 'kasseien', 'sprint'];
 
 // Alleen de course-stream schrijft (extend); iedereen leest via zoneAt.
+// Elke zone heeft een wegbreedte w (aparte rng-stream, zodat de zonereeks
+// per seed gelijk blijft) en de breedte van de vorige zone w0 voor de overgang.
 class Course {
-  constructor(rng) {
+  constructor(rng, widthRng = new RNG(1)) {
     this.rng = rng;
-    this.zones = [{ type: 'etappe', start: 0, end: 600, fx: ZONES.etappe.fx, bannered: false }];
+    this.widthRng = widthRng;
+    this.zones = [{ type: 'etappe', start: 0, end: 600, fx: ZONES.etappe.fx, bannered: false, w0: ROAD_W, w: ROAD_W }];
     this.cursor = 0;
     this.lastSpecial = null;
   }
@@ -360,7 +365,22 @@ class Course {
       len = this.rng.range(ZONES[type].len[0], ZONES[type].len[1]);
       if (type !== 'etappe') this.lastSpecial = type;
     }
-    this.zones.push({ type, start: prev.end, end: prev.end + len, fx: ZONES[type].fx, bannered: false });
+    this.zones.push({
+      type, start: prev.end, end: prev.end + len, fx: ZONES[type].fx, bannered: false,
+      w0: prev.w, w: zoneWidth(type, this.widthRng, prev.end),
+    });
+  }
+
+  // Wegbreedte op z. Zoekt zonder te prunen of de cursor te verzetten: de
+  // wegchunks vragen tot ~850 m vooruit, verder dan zoneAt aankan.
+  widthAt(z) {
+    while (z >= this.last().end) this.extend();
+    const zs = this.zones;
+    if (z < zs[0].start) return zs[0].w0;
+    for (let i = zs.length - 1; i >= 0; i--) {
+      if (zs[i].start <= z) return rampWidth(zs[i].w0, zs[i].w, zs[i].start, z);
+    }
+    return ROAD_W;
   }
 
   // Meerdere lezers op verschillende z: cursor mag kort terugzoeken.
@@ -676,13 +696,18 @@ class Obstacles {
     const obj = this.pool[id].pop() ?? this.build(id);
     const oy = this.terrain.heightAt(z);
     // Dwarspositie: gat links of rechts, of vrij ergens op de weg. xa/xb is
-    // de bezette strook t.o.v. de wegas (+x = links), voor de botsing.
+    // de bezette strook t.o.v. de wegas (+x = links), voor de botsing. Op een
+    // smalle weg is het gat iets kleiner; volle obstakels rekken mee.
+    const rw = this.terrain.roadWidthAt(z);
+    const half = rw / 2;
     let off = 0;
     if (def.lat === 'gap') {
-      const gap = this.rng.range(2.1, 2.9);
-      off = this.rng.chance(0.5) ? -ROAD_W / 2 + gap - def.span[0] : ROAD_W / 2 - gap - def.span[1];
+      const gap = this.rng.range(2.1, 2.9) * Math.min(1, Math.max(0.75, half / 3.5));
+      off = this.rng.chance(0.5) ? -half + gap - def.span[0] : half - gap - def.span[1];
     } else if (def.lat === 'free') {
-      off = this.rng.range(-2.6, 2.6);
+      off = this.rng.range(-(half - 0.9), half - 0.9);
+    } else if (def.lat === 'full') {
+      obj.scale.x = rw / ROAD_W;
     }
     const xa = def.span ? def.span[0] + off : -Infinity;
     const xb = def.span ? def.span[1] + off : Infinity;
@@ -805,7 +830,9 @@ export class World {
     const rand = this.rand;
     const pick = this.pick;
     const courseRng = rng.fork(2);
-    this.course = new Course(courseRng.fork(101));
+    this.course = new Course(courseRng.fork(101), courseRng.fork(104));
+    // Wegbreedte per zone voor iedereen die terrain.roadWidthAt vraagt.
+    terrain.widthFn = (z) => this.course.widthAt(z);
 
     scene.background = new THREE.Color(ambiance.sky);
     scene.fog = new THREE.Fog(ambiance.fog, ambiance.fogNear, ambiance.fogFar);
@@ -815,16 +842,17 @@ export class World {
     // ── Wereld-statische weg- en graschunks die het hoogteveld volgen ──
     // De weg volgt óók de bochtige wegas x(z) (curved-vlag); het gras is
     // 500 m breed rond x=0 en hoeft dus niet mee te buigen (max offset ±55 m).
-    const roadMat = roadMaterial(ROAD_W);
+    const roadMat = roadMaterial();
     const grassMat = groundMaterial();
     const placeChunk = (mesh, z) => {
       mesh.position.z = z + 30;
       this.refillChunk(mesh);
     };
-    this.roadChunks = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W, 60, roadMat, 0.02, false, true), placeChunk, -120);
+    // Weg en berm volgen de wegbreedte per z (edge = extra breedte per kant).
+    this.roadChunks = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W, 60, roadMat, 0.02, false, true, 0), placeChunk, -120);
     // Grindberm: 1.2 m aan weerszijden, net onder het asfalt (dat ligt erop).
-    this.shoulderMat = shoulderMaterial(ROAD_W + 2.4);
-    this.shoulders = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W + 2.4, 60, this.shoulderMat, 0.012, false, true), placeChunk, -120);
+    this.shoulderMat = shoulderMaterial();
+    this.shoulders = new Scroller(scene, 16, 60, () => this.makeChunk(ROAD_W + 2.4, 60, this.shoulderMat, 0.012, false, true, 1.2), placeChunk, -120);
 
     // Op het asfalt gekalkte teksten: op klimmen en in publiekszones.
     this.roadTexts = new Scroller(scene, 6, 70,
@@ -1287,7 +1315,7 @@ export class World {
         return sign;
       },
       (obj, z) => {
-        obj.position.set(ROAD_W / 2 + 1.2 + this.terrain.curveAt(z), this.terrain.heightAt(z) - 0.05, z);
+        obj.position.set(this.terrain.roadWidthAt(z) / 2 + 1.2 + this.terrain.curveAt(z), this.terrain.heightAt(z) - 0.05, z);
         obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(z));
         const label = stage ? `${Math.round(z * (stage.km / stage.length))} KM` : `${(z / 1000).toFixed(1)} KM`;
         this.drawSign(obj, label, '#ffffff', '#111111');
@@ -1299,7 +1327,7 @@ export class World {
     this.bergSigns = new Scroller(scene, 2, 1300,
       () => this.makeSign(2.0, 0.8),
       (obj, z) => {
-        obj.position.set(-(ROAD_W / 2 + 1.4) + this.terrain.curveAt(z), this.terrain.heightAt(z) - 0.05, z);
+        obj.position.set(-(this.terrain.roadWidthAt(z) / 2 + 1.4) + this.terrain.curveAt(z), this.terrain.heightAt(z) - 0.05, z);
         obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(z));
         this.drawSign(obj, pick(BERG_TEXTS), '#ffffff', '#c01818');
       },
@@ -1319,10 +1347,13 @@ export class World {
     this.powerups = new Powerups(scene, courseRng.fork(103), terrain);
   }
 
-  makeChunk(width, segsZ, mat, lift, tileU, curved) {
+  // edge (m): zet de chunk in breedte-modus — elke rand ligt dan op
+  // roadWidthAt(z)/2 + edge van de wegas, met u in meters vanaf links.
+  makeChunk(width, segsZ, mat, lift, tileU, curved, edge = null) {
     const geo = new THREE.PlaneGeometry(width, 60, 1, segsZ);
     geo.rotateX(-Math.PI / 2); // éénmalig gebakken: lokaal xz-vlak, +y omhoog
     const pos = geo.attributes.position;
+    if (edge !== null) geo.setAttribute('aRoadW', new THREE.BufferAttribute(new Float32Array(pos.count), 1));
     if (tileU) {
       // Gras: u-as wereld-verankerd op dezelfde 8 m-tile als de v-as.
       const uv = geo.attributes.uv;
@@ -1331,6 +1362,7 @@ export class World {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.userData.lift = lift; // weg 2 cm boven gras: geen z-fighting, geen doorzak
     mesh.userData.curved = curved;
+    mesh.userData.edge = edge;
     // Originele lokale x bewaren: refillChunk sheart de weg lateraal langs
     // x(z) en mag niet cumulatief op eerdere offsets stapelen.
     mesh.userData.baseX = Float32Array.from({ length: pos.count }, (_, i) => pos.getX(i));
@@ -1411,11 +1443,19 @@ export class World {
     const lift = mesh.userData.lift;
     const curved = mesh.userData.curved;
     const baseX = mesh.userData.baseX;
+    const edge = mesh.userData.edge;
+    const aw = g.attributes.aRoadW;
     for (let i = 0; i < pos.count; i++) {
       const wz = mesh.position.z + pos.getZ(i);
       const s = this.terrain.slopeAt(wz);
       const inv = 1 / Math.hypot(1, s);
-      if (curved) pos.setX(i, baseX[i] + this.terrain.curveAt(wz));
+      if (edge !== null) {
+        const w = this.terrain.roadWidthAt(wz);
+        const half = w / 2 + edge;
+        pos.setX(i, (baseX[i] < 0 ? -half : half) + this.terrain.curveAt(wz));
+        uv.setX(i, baseX[i] < 0 ? 0 : 2 * half);
+        if (aw) aw.setX(i, w);
+      } else if (curved) pos.setX(i, baseX[i] + this.terrain.curveAt(wz));
       pos.setY(i, this.terrain.heightAt(wz) + lift);
       // Analytische normaal: naadloos over chunkgrenzen. Laterale shear laat
       // de normaal ongemoeid (∂P/∂u blijft puur x̂), dus curve-term ontbreekt
@@ -1424,6 +1464,7 @@ export class World {
       uv.setY(i, wz / 8); // wereld-verankerd: 1 tile = 8 m
     }
     pos.needsUpdate = nor.needsUpdate = uv.needsUpdate = true;
+    if (aw) aw.needsUpdate = true;
     g.computeBoundingSphere(); // anders cullt three.js verplaatste chunks
   }
 

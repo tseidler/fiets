@@ -17,7 +17,7 @@ import { powerFor, jumpVy } from './physics.js';
 
 const LOOK = 30; // m vooruit kijken naar een voorganger
 const FOLLOW_GAP = 2.0; // m hart-op-hart achter de voorganger (fiets ≈ 1.7 m)
-export const ROAD_HALF = 3.3; // waar hij nog wil rijden (ROAD_W/2 − 0.2, world.js)
+const EDGE = 0.2; // zoveel blijft hij van de wegrand (ctx.roadHalf = halve wegbreedte)
 export const BOT_STEER = 4.2; // m/s zijwaarts, zoals de speler
 const MISS = 0.035;
 const GRAVITY = 22; // zelfde als game.js
@@ -42,12 +42,13 @@ export function newBrain(style, rng) {
 }
 
 // me: {z, x, speed, draft, jumpMod, spec, engine}; ctx: {slope, toFinish, riders,
-// obstacles}. Riders zijn alle renners (incl. speler en me zelf) met
+// obstacles, roadHalf}. Riders zijn alle renners (incl. speler en me zelf) met
 // {z, x, speed, crashed}. Geeft {tx, jump, brake} terug en zet de doelwattage.
 export function decide(me, b, ctx, dt) {
   const { spec, engine } = me;
   const tank = engine.staminaFrac;
   const hill = ctx.slope > 0.035;
+  const lim = (ctx.roadHalf ?? 3.5) - EDGE; // verder opzij wil hij niet
 
   // Voorganger: dichtstbijzijnde renner vóór hem.
   let lead = null;
@@ -62,7 +63,7 @@ export function decide(me, b, ctx, dt) {
   const tempoW = spec.ftp * b.tempo * (b.style === 'klimmer' && hill ? 1.08 : 1) * (tank < 0.4 ? 0.88 : 1);
 
   let P;
-  let tx = b.lane;
+  let tx = Math.max(-lim + 0.4, Math.min(lim - 0.4, b.lane));
   let brake = 0; // m/s² extra vertraging (alleen bij aansluiten)
   if (ctx.toFinish < b.sprintAt && !engine.exhausted) {
     b.mode = 'sprint';
@@ -124,7 +125,7 @@ export function decide(me, b, ctx, dt) {
     if (!b.miss.get(ob)) {
       const dz = ob.z - me.z;
       const tHit = dz / Math.max(me.speed, 1);
-      const gx = ob.lat === 'gap' || ob.lat === 'free' ? gapTarget(ob, me.x) : null;
+      const gx = ob.lat === 'gap' || ob.lat === 'free' ? gapTarget(ob, me.x, lim) : null;
       // Rijdt hij al (bijna) in het gat, dan blijft hij daar; anders alleen
       // erheen als dat op tijd lukt.
       const need = gx === null ? Infinity : Math.abs(gx - me.x) / BOT_STEER;
@@ -138,14 +139,15 @@ export function decide(me, b, ctx, dt) {
       }
     }
   }
-  return { tx: clamp(tx, -ROAD_HALF, ROAD_HALF), jump, brake };
+  return { tx: clamp(tx, -lim, lim), jump, brake };
 }
 
 // Dichtstbijzijnde vrije x naast een obstakel, of null. Marge 0.7 m: halve
 // renner (0.3) plus speling voor duwen en naderend sturen.
-export function gapTarget(ob, x) {
+// lim: hoe ver hij opzij wil (halve wegbreedte − EDGE).
+export function gapTarget(ob, x, lim) {
   let best = null;
-  for (const [lo, hi] of [[ob.xb + 0.7, ROAD_HALF], [-ROAD_HALF, ob.xa - 0.7]]) {
+  for (const [lo, hi] of [[ob.xb + 0.7, lim], [-lim, ob.xa - 0.7]]) {
     if (hi <= lo) continue;
     const p = clamp(x, lo, hi);
     if (best === null || Math.abs(p - x) < Math.abs(best - x)) best = p;

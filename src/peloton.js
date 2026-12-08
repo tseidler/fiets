@@ -5,7 +5,7 @@
 import { CHARACTERS, BOTS, BIKES } from './data.js';
 import { buildRig } from './models.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy, bestDraft } from './physics.js';
-import { newBrain, decide, BOT_STEER, ROAD_HALF } from './botBrain.js';
+import { newBrain, decide, BOT_STEER } from './botBrain.js';
 
 const GRAVITY = 22; // zelfde als game.js
 const CRASH_T = 1.6;
@@ -126,9 +126,10 @@ export class Peloton {
     } else {
       act = decide(b, b.brain, {
         slope, toFinish, riders: this.riders, obstacles: this.world.obstacles.active,
+        roadHalf: t.roadWidthAt(b.z) / 2,
       }, dt);
     }
-    const P = b.engine.step(dt, true);
+    const P = b.engine.step(dt, true, b.draft);
     const zn = this.world.course.zoneAt(b.z);
     b.speed = b.grounded
       ? stepSpeed(b.spec, P, b.speed, slope, dt, zn.fx.drag || 1, b.draft)
@@ -142,7 +143,8 @@ export class Peloton {
     const vxMax = BOT_STEER * Math.min(1, 0.35 + b.speed / 10);
     const want = Math.max(-vxMax, Math.min(vxMax, (act.tx - b.x) * 4));
     b.vx += (want - b.vx) * Math.min(1, dt * 8);
-    b.x = Math.max(-ROAD_HALF, Math.min(ROAD_HALF, b.x + b.vx * dt));
+    const lim = t.roadWidthAt(b.z) / 2 - 0.2;
+    b.x = Math.max(-lim, Math.min(lim, b.x + b.vx * dt));
 
     if (act.jump && b.grounded) {
       b.grounded = false;
@@ -209,7 +211,8 @@ export class Peloton {
         if (rear.speed > front.speed) rear.speed += (front.speed - rear.speed) * 0.5;
       }
     }
-    player.x = Math.max(-ROAD_HALF - 0.4, Math.min(ROAD_HALF + 0.4, player.x));
+    const lim = this.terrain.roadWidthAt(player.z) / 2 + 0.2; // zelfde als game.js
+    player.x = Math.max(-lim, Math.min(lim, player.x));
   }
 
   place(b, dt) {

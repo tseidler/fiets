@@ -69,10 +69,10 @@ export function groundMaterial() {
   return mat;
 }
 
-// Grindberm (1.2 m elke kant): makeChunk-UV's zijn u = 0..1 over de breedte
-// en v = wereld/8 m; grind-tegels beslaan 2 m.
-export function shoulderMaterial(width) {
-  const mk = (n, srgb) => tex(n, srgb, width / 2, 4);
+// Grindberm (1.2 m elke kant): makeChunk-UV's zijn u = meters over de
+// breedte en v = wereld/8 m; grind-tegels beslaan 2 m.
+export function shoulderMaterial() {
+  const mk = (n, srgb) => tex(n, srgb, 0.5, 4);
   return new THREE.MeshStandardMaterial({
     map: mk('grind_albedo.jpg', true),
     normalMap: mk('grind_normal.png', false),
@@ -97,29 +97,32 @@ export function cobbleMaterial() {
 // Wegdek: PBR-asfalt (tegel 4 m) met de markering in de shader: doorgetrokken
 // randlijnen op 0.2 m van de rand en een middenstreep van 3 m per 13 m
 // (Franse departementale weg), licht versleten verf, donkere bandensporen en
-// grootschalige kleurvariatie. Weg-UV's: u = 0..1 over de breedte, v = wereld/8 m.
-export function roadMaterial(roadW) {
+// grootschalige kleurvariatie. Weg-UV's: u = meters over de breedte (0 links),
+// v = wereld/8 m; attribuut aRoadW = wegbreedte op die hoogte van de chunk
+// (de breedte varieert per zone, zie terrain.roadWidthAt).
+export function roadMaterial() {
   const mat = new THREE.MeshStandardMaterial({
-    map: tex('asfalt_albedo.jpg', true, roadW / 4, 2),
-    normalMap: tex('asfalt_normal.png', false, roadW / 4, 2),
-    roughnessMap: tex('asfalt_rough.jpg', false, roadW / 4, 2),
+    map: tex('asfalt_albedo.jpg', true, 0.25, 2),
+    normalMap: tex('asfalt_normal.png', false, 0.25, 2),
+    roughnessMap: tex('asfalt_rough.jpg', false, 0.25, 2),
     normalScale: new THREE.Vector2(0.9, 0.9),
     roughness: 1,
   });
-  const uni = { tMacro: { value: tex('blad_ruis_albedo.jpg', false) }, uRoadW: { value: roadW } };
+  const uni = { tMacro: { value: tex('blad_ruis_albedo.jpg', false) } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vRoadUv;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRoadUv = uv;');
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRoadUv;\nattribute float aRoadW;\nvarying float vRoadW;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRoadUv = uv;\nvRoadW = aRoadW;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vRoadUv;
         uniform sampler2D tMacro;
-        uniform float uRoadW;
+        varying float vRoadW;
         float paintMask(float d, float halfW) { float aa = fwidth(d) * 1.2; return 1.0 - smoothstep(halfW - aa, halfW + aa, d); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        float xm = vRoadUv.x * uRoadW;            // meters over de breedte
+        float uRoadW = vRoadW;
+        float xm = vRoadUv.x;                     // meters over de breedte
         float zm = vRoadUv.y * 8.0;               // meters langs de weg
         float wear = texture2D(tMacro, vec2(xm * 0.9, zm * 0.11)).r;
         float big = texture2D(tMacro, vec2(xm * 0.02, zm * 0.004)).r;
@@ -131,13 +134,14 @@ export function roadMaterial(roadW) {
         }
         diffuseColor.rgb *= (1.0 - 0.10 * track) * (0.9 + 0.2 * big);
         float edge = paintMask(abs(xm - 0.2), 0.06) + paintMask(abs(xm - (uRoadW - 0.2)), 0.06);
-        float dash = paintMask(abs(xm - uRoadW * 0.5), 0.08) * step(mod(zm, 13.0), 3.0);
+        // middenstreep alleen op wegen van 6 m en breder (smalle weggetjes niet)
+        float dash = paintMask(abs(xm - uRoadW * 0.5), 0.08) * step(mod(zm, 13.0), 3.0) * step(6.0, uRoadW);
         float paint = clamp(edge + dash, 0.0, 1.0) * smoothstep(0.18, 0.42, wear);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.86, 0.82), paint);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.55, paint * 0.8);
         roughnessFactor *= 1.0 - 0.12 * track;`);
   };
-  mat.customProgramCacheKey = () => 'road-asfalt';
+  mat.customProgramCacheKey = () => 'road-asfalt-w';
   return mat;
 }

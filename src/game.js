@@ -2,7 +2,7 @@
 // (op 0 W vasthouden = remmen), A/J en D/L sturen over de weg. Spatie =
 // springen. Vermogen en stamina: zie physics.js.
 import * as THREE from 'three';
-import { World, ZONES, AMBIANCES, ROAD_W } from './world.js';
+import { World, ZONES, AMBIANCES } from './world.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
 import { Terrain } from './terrain.js';
 import { RNG } from './rng.js';
@@ -20,11 +20,11 @@ const REF_SPEED = 14; // m/s (~50 km/u): referentie voor cadans en FOV
 const JUMP_BUFFER = 0.18; // s dat een te vroege spatie onthouden wordt
 const BRAKE_DECEL = 6.5; // m/s² — stevig, maar geen salto over het stuur
 // Sturen: zijwaartse snelheid naar ±STEER_SPEED, bij lage snelheid minder.
-// De renner mag net de berm in (paaltjes staan op ROAD_W/2 + 1.2); daar remt
-// het gras flink af.
+// De renner mag net de berm in (tot halve wegbreedte + LANE_OUT; paaltjes
+// staan op + 1.2); vanaf halve breedte − 0.1 remt de berm flink af. De
+// wegbreedte varieert per zone (terrain.roadWidthAt).
 const STEER_SPEED = 4.2;
-const LANE_MAX = ROAD_W / 2 + 0.2;
-const VERGE = ROAD_W / 2 - 0.1;
+const LANE_OUT = 0.2;
 const VERGE_DRAG = 0.6; // 1/s snelheidsverlies in de berm
 const RIDER_HW = 0.3; // halve breedte renner + fiets voor botsingen
 const PU_REACH = 0.9; // zijwaartse marge om een power-up te pakken
@@ -199,7 +199,6 @@ export class Race {
     this.updateHearts();
     this.updateItemSlot();
     this.hud.itemFx.textContent = '';
-    this.hud.powerFtp.style.left = `${(this.spec.ftp / this.spec.maxPower) * 100}%`;
     this._hudPw = this._hudSt = -1;
 
     this._onKey = (e) => this.onKey(e);
@@ -401,7 +400,8 @@ export class Race {
       const braking = down && this.engine.target <= 0;
       if (braking && !this.braking && this.speed > 3) sfx.brake();
       this.braking = braking;
-      const pedalW = this.engine.step(dt, !braking);
+      // Uit de wind (draft van vorige frame): hogere staminadrempel.
+      const pedalW = this.engine.step(dt, !braking, this.draft);
       this.energy += pedalW * dt;
       const P = pedalW + (this.boostT > 0 ? BOOST_W : 0);
 
@@ -424,11 +424,12 @@ export class Race {
       const vxMax = STEER_SPEED * Math.min(1, 0.35 + this.speed / 10);
       this.vx += (steer * vxMax - this.vx) * Math.min(1, dt * 8);
       this.x += this.vx * dt;
-      if (Math.abs(this.x) > LANE_MAX) {
-        this.x = Math.sign(this.x) * LANE_MAX;
+      const half = this.terrain.roadWidthAt(this.z) / 2;
+      if (Math.abs(this.x) > half + LANE_OUT) {
+        this.x = Math.sign(this.x) * (half + LANE_OUT);
         this.vx = 0;
       }
-      if (Math.abs(this.x) > VERGE && this.grounded) {
+      if (Math.abs(this.x) > half - 0.1 && this.grounded) {
         this.speed -= this.speed * VERGE_DRAG * dt;
         this.shake = Math.max(this.shake, Math.min(0.15, this.speed * 0.012));
       }
@@ -664,7 +665,13 @@ export class Race {
       this._hudPw = w;
       this.hud.power.textContent = String(w);
       this.hud.powerFill.style.width = `${Math.min(100, (w / this.spec.maxPower) * 100)}%`;
-      this.hud.powerFill.classList.toggle('over', this.engine.power > this.spec.ftp + 5);
+      this.hud.powerFill.classList.toggle('over', this.engine.power > this.engine.threshold + 5);
+    }
+    // Het drempelstreepje schuift op uit de wind.
+    const thr = Math.round(this.engine.threshold / 5) * 5;
+    if (thr !== this._hudThr) {
+      this._hudThr = thr;
+      this.hud.powerFtp.style.left = `${Math.min(100, (thr / this.spec.maxPower) * 100)}%`;
     }
     const st = Math.round(this.engine.staminaFrac * 200) / 2;
     if (st !== this._hudSt) {

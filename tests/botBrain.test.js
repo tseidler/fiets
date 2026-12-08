@@ -1,7 +1,7 @@
 // node --test tests/ — koersgedrag van de computer-renners (src/botBrain.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newBrain, decide, gapTarget, ROAD_HALF } from '../src/botBrain.js';
+import { newBrain, decide, gapTarget } from '../src/botBrain.js';
 import { riderSpec, RiderEngine, stepSpeed, bestDraft } from '../src/physics.js';
 import { BOTS, bikeById } from '../src/data.js';
 import { RNG } from '../src/rng.js';
@@ -56,7 +56,8 @@ test('sprint in de finale met maximaal vermogen', () => {
 });
 
 test('stuurt naar het gat naast een obstakel, springt over een volle afzetting', () => {
-  assert.equal(gapTarget({ xa: -1, xb: ROAD_HALF + 1 }, 0), -1.7);
+  assert.equal(gapTarget({ xa: -1, xb: 4.5 }, 0, 3.3), -1.7);
+  assert.equal(gapTarget({ xa: -1, xb: 4.5 }, 0, 1.5), null); // smalle weg: geen gat
   const me = bot('lotte', 0, 0, 12);
   me.brain.miss = { has: () => true, get: () => false, set() {} }; // ziet alles
   const hay = { z: 20, xa: -1, xb: 4.5, d: 1, lat: 'gap' };

@@ -10,7 +10,7 @@
 //
 // Stamina is een energievoorraad (J) bovenop het basiswattage: wie meer trapt
 // dan het basiswattage teert in (70% van verschil × tijd), wie minder trapt
-// vult bij.
+// vult bij. Uit de wind ligt die drempel hoger (DRAFT_RELIEF).
 // Leeg = uitgeput: het vermogen zakt naar 2/3 van het basiswattage (~200 W)
 // tot de voorraad weer op 30% staat.
 
@@ -28,6 +28,10 @@ const POWER_RAMP = 4; // 1/s: benen volgen het gekozen vermogen in ~¼ s
 export const EXHAUST_FRAC = 2 / 3;
 export const RECOVER_FRAC = 0.3;
 const DRAIN_GAIN = 0.7; // leeglopen: 70% van het verschil boven het basiswattage
+// Uit de wind ligt de staminadrempel hoger: in het wiel kost hetzelfde
+// vermogen minder moeite. Drempel = basiswattage × (1 + DRAFT_RELIEF ×
+// (1 − draft)); vol in het wiel (draft 0.65) ≈ +45%.
+export const DRAFT_RELIEF = 1.3;
 const RECOVER_GAIN = 2.5; // bijvullen gaat sneller dan leeglopen (arcade)
 
 // Uit de wind rijden (draften): vlak achter een andere renner tot DRAFT_MAX
@@ -124,6 +128,7 @@ export class RiderEngine {
     this.power = 0;
     this.stamina = spec.staminaJ;
     this.exhausted = false;
+    this.threshold = spec.ftp; // huidige staminadrempel (hoger uit de wind)
   }
 
   get cap() {
@@ -144,10 +149,12 @@ export class RiderEngine {
   }
 
   // pedaling=false: freewheelen (remmen, in de lucht, val) — 0 W.
-  step(dt, pedaling = true) {
+  // draft: luchtweerstandsfactor (draftFactor); < 1 = uit de wind.
+  step(dt, pedaling = true, draft = 1) {
     const want = pedaling ? Math.min(this.target, this.cap) : 0;
     this.power += (want - this.power) * Math.min(1, dt * POWER_RAMP);
-    const diff = this.spec.ftp - this.power; // > 0: bijvullen
+    this.threshold = this.spec.ftp * (1 + DRAFT_RELIEF * (1 - draft));
+    const diff = this.threshold - this.power; // > 0: bijvullen
     this.stamina = clamp(this.stamina + diff * (diff > 0 ? RECOVER_GAIN : DRAIN_GAIN) * dt, 0, this.spec.staminaJ);
     if (!this.exhausted && this.stamina <= 0) {
       this.exhausted = true;

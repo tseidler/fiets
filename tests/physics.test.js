@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { riderSpec, steadySpeed, RiderEngine, EXHAUST_FRAC, RECOVER_FRAC, V_MAX, draftFactor, powerFor } from '../src/physics.js';
+import { zoneWidth, rampWidth, ROAD_W } from '../src/terrain.js';
+import { RNG } from '../src/rng.js';
 import { CHARACTERS, bikeById } from '../src/data.js';
 
 const char = (id) => CHARACTERS.find((c) => c.id === id);
@@ -77,4 +79,29 @@ test('uit de wind: vlak achter een ander minder luchtweerstand, ernaast niet', (
   assert.equal(draftFactor(0.5, 0), 1); // naast elkaar
   const s = riderSpec(char('jef'), race);
   assert.ok(powerFor(s, 14, 0, draftFactor(2, 0)) < powerFor(s, 14, 0, 1) * 0.8);
+});
+
+test('uit de wind ligt de staminadrempel hoger: 300 W in het wiel vult bij', () => {
+  const c = char('jef');
+  const e = new RiderEngine(riderSpec(c, race));
+  e.stamina = e.spec.staminaJ / 2;
+  e.power = e.target = c.ftp;
+  const before = e.stamina;
+  for (let i = 0; i < 20; i++) e.step(0.05, true, draftFactor(2, 0));
+  assert.ok(e.threshold > c.ftp * 1.35, `drempel ${e.threshold.toFixed(0)} W`);
+  assert.ok(e.stamina > before);
+});
+
+test('wegbreedte: meestal standaard, soms smal of breed, nooit breder dan 8 m', () => {
+  const rng = new RNG(3);
+  const ws = Array.from({ length: 2000 }, () => zoneWidth('etappe', rng));
+  const std = ws.filter((w) => w === ROAD_W).length / ws.length;
+  assert.ok(std > 0.82 && std < 0.94, `standaard ${std}`);
+  assert.equal(zoneWidth('kasseien', rng, 600), ROAD_W); // start: altijd standaard
+  assert.ok(Math.min(...ws) >= 5.2 && Math.max(...ws) <= 8);
+  assert.equal(zoneWidth('publiek', rng), ROAD_W);
+  assert.equal(rampWidth(7, 5.5, 100, 90), 7);
+  assert.equal(rampWidth(7, 5.5, 100, 140), 5.5);
+  const mid = rampWidth(7, 5.5, 100, 120);
+  assert.ok(mid < 7 && mid > 5.5);
 });

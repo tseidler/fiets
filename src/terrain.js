@@ -7,8 +7,38 @@
 // Etappe-modus: een vast waypoint-profiel (stages.js) vervangt de octaven;
 // er blijft een klein detail-octaaf overheen liggen zodat de weg niet
 // spiegelglad tussen de waypoints hangt.
+// Wegbreedte: standaard ROAD_W; World koppelt via widthFn het breedteplan van
+// de zones (zie zoneWidth/rampWidth hieronder).
 // GEEN three-import: deze module is puur wiskundig en in node testbaar.
 import { RNG } from './rng.js';
+
+export const ROAD_W = 7; // standaard wegbreedte (m)
+export const WIDTH_RAMP = 40; // m overgang naar de breedte van een nieuwe zone
+
+// Breedte van een nieuwe zone. Meestal de standaard; soms een smal weggetje
+// of een brede weg. Kasseienstroken zijn vaak smal, sprintstroken vaak breed.
+// Nooit breder dan 8 m: het decor langs de weg (publiek, paaltjes, bogen)
+// staat vanaf ~4.1 m van de wegas. Publiekszones houden altijd ROAD_W
+// (dranghekken op 3.85 m). De eerste WIDTH_FROM meter (start in het
+// peloton) is de weg altijd standaard breed.
+export const WIDTH_FROM = 1500;
+export function zoneWidth(type, rng, start = Infinity) {
+  const r = rng.next();
+  const v = rng.next(); // altijd twee trekkingen: de reeks blijft gelijk
+  const narrow = 5.2 + v * 0.6;
+  const wide = 7.6 + v * 0.4;
+  if (start < WIDTH_FROM) return ROAD_W;
+  if (type === 'etappe') return r < 0.07 ? narrow : r < 0.12 ? wide : ROAD_W;
+  if (type === 'kasseien') return r < 0.4 ? narrow : ROAD_W;
+  if (type === 'sprint') return r < 0.4 ? wide : ROAD_W;
+  return ROAD_W;
+}
+
+// Breedte op z in een zone die op `start` begint: vloeiend van de vorige
+// breedte w0 naar w1 over WIDTH_RAMP meter.
+export function rampWidth(w0, w1, start, z) {
+  return w0 + (w1 - w0) * smoothstep(start, start + WIDTH_RAMP, z);
+}
 import { profileHeight, profileSlope } from './stages.js';
 
 // Hellingsbudget per octaaf (zie ontwerp): Σs_i = 0.195.
@@ -76,6 +106,7 @@ export class Terrain {
     this.curveOctaves = makeOctaves(rng, CURVE_OCTAVES);
     this.profile = profile;
     this.detail = profile ? makeOctaves(rng, DETAIL_OCTAVES) : null;
+    this.widthFn = null; // (z) => breedte; gezet door World
     // Landschap naast de weg: 2D-golven in willekeurige richtingen. Pas na
     // alle bestaande trekkingen, zodat parcours en bochten per seed gelijk
     // blijven.
@@ -101,6 +132,11 @@ export class Terrain {
     // vlakke rand heeft en dalen niet onder de weg wegduiken
     const grow = 0.6 + 1.6 * smoothstep(150, 1400, d);
     return base + w * (h * grow + 8 * grow);
+  }
+
+  // Wegbreedte (m) op z.
+  roadWidthAt(z) {
+    return this.widthFn ? this.widthFn(z) : ROAD_W;
   }
 
   // Hoogte in meters; exact 0 voor z <= 100 (vlakke start) en alle z < 0.

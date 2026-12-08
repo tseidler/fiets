@@ -119,7 +119,8 @@ export class GrassField {
     for (let i = 0; i < layout.length; i++) {
       const L = layout[i];
       const z = row.z + L.dz;
-      const x = this.terrain.curveAt(z) + L.dx;
+      // Bij een smallere/bredere weg schuift het gras mee met de berm.
+      const x = this.terrain.curveAt(z) + L.dx + Math.sign(L.dx) * (this.terrain.roadWidthAt(z) / 2 - 3.5);
       v.set(x, this.terrain.groundHeight(x, z) - 0.02, z);
       e.set(0, L.rot, 0);
       q.setFromEuler(e);
