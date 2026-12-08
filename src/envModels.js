@@ -14,10 +14,12 @@ const SETS = {
   vegetation: 'models/decor/vegetation.glb',
   buildings: 'models/decor/buildings.glb',
   vehicles: 'models/decor/vehicles.glb',
+  landscape: 'models/decor/landscape.glb',
+  props: 'models/decor/props.glb',
 };
 
 // name → template, per set (volgorde zoals in de GLB)
-const templates = { spectators: [], vegetation: [], buildings: [], vehicles: [] };
+const templates = { spectators: [], vegetation: [], buildings: [], vehicles: [], landscape: [], props: [] };
 
 // Detailshader voor vertexkleur-decor (geen UV's nodig): ruis in
 // wereldruimte op drie schalen geeft kleur- en ruwheidsvariatie (verweerde
@@ -34,8 +36,8 @@ const NOISE_GLSL = /* glsl */`
 const DETAIL = {
   buildings: { amp: 1.0, bump: 0.012, grime: 1.0 },
   vehicles: { amp: 0.45, bump: 0.004, grime: 0.6 },
-  spectators: { amp: 0.5, bump: 0.003, grime: 0.0 },
-  props: { amp: 0.7, bump: 0.008, grime: 0.4 },
+  spectators: { amp: 0.18, bump: 0.0, grime: 0.0 },
+  props: { amp: 0.25, bump: 0.002, grime: 0.3 },
 };
 
 function addDetail(mat, cfg) {
@@ -107,13 +109,32 @@ function addWind(mat) {
   mat.customProgramCacheKey = () => key() + '-wind';
 }
 
+// Verre bergen: eigen, veel dunnere luchtperspectief-nevel (exponentieel,
+// niet kwadratisch) zodat massieven op 2-5 km nog als blauwgrijze silhouetten
+// te zien zijn in plaats van op te lossen in de gewone nevel.
+export const farHaze = { value: 0.00032 };
+function addFarHaze(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uFarHaze = farHaze;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uFarHaze;')
+      .replace('#include <fog_fragment>', `#ifdef USE_FOG
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(-vFogDepth * uFarHaze));
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => 'far-haze';
+  // massieven zijn groot: niet in de schaduwkaart (die is maar ±70 m)
+}
+
 function prepare(root, set) {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   root.userData.box = box;
   root.traverse((o) => {
     if (o.isMesh) {
-      o.castShadow = true;
+      o.castShadow = set !== 'landscape'; // massieven vallen buiten de schaduwkaart
       o.receiveShadow = true; // zelfschaduw: dakranden, luifels, kruinen
       o.geometry.userData.shared = true;
       o.userData.shared = true;
@@ -124,6 +145,7 @@ function prepare(root, set) {
         m.userData.shared = true;
         if (DETAIL[set]) addDetail(m, DETAIL[set]);
         if (set === 'vegetation') addWind(m);
+        if (set === 'landscape') addFarHaze(m);
       }
     }
   });

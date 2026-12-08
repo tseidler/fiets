@@ -93,3 +93,15 @@ export function cobbleMaterial() {
     roughness: 1,
   });
 }
+
+// Detail voor het asfalt: de canvas-textuur (met de wegmarkering) blijft de
+// kleur; normal- en ruwheidskaart van de PBR-set geven de korrel. Weg-UV's:
+// u = 0..1 over 7 m, v = wereld/8 m; asfalt-tegel = 4 m.
+export function asphaltDetail(mat) {
+  mat.normalMap = tex('asfalt_normal.png', false, 1.75, 2);
+  mat.normalScale = new THREE.Vector2(0.9, 0.9);
+  mat.roughnessMap = tex('asfalt_rough.jpg', false, 1.75, 2);
+  mat.roughness = 1;
+  mat.needsUpdate = true;
+  return mat;
+}

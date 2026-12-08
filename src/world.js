@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Powerups } from './powerups.js';
 import { cloneDecor, decorTemplates, mergeStatic, windUniforms } from './envModels.js';
 import { GrassField } from './grass.js';
-import { cobbleMaterial, groundMaterial, shoulderMaterial } from './groundMaterial.js';
+import { asphaltDetail, cobbleMaterial, groundMaterial, shoulderMaterial } from './groundMaterial.js';
 
 export const ROAD_W = 7;
 
@@ -542,6 +542,23 @@ class Obstacles {
   build(id) {
     const g = new THREE.Group();
     g.rotation.order = 'YXZ'; // eerst yaw (bocht), dan pitch (kasseienstrip op helling)
+    // Realistische modellen uit props.glb (zelfde afmetingen als de
+    // botsingsmaten in OB_DEFS); anders de primitieven hieronder.
+    const prop = (name) => decorTemplates('props', (t) => t.name === name)[0];
+    const MODEL = { hay: 'P_hooibalen', log: 'P_boomstam', barrier: 'P_wegafzetting' };
+    if (MODEL[id] && prop(MODEL[id])) {
+      g.add(cloneDecor(prop(MODEL[id])));
+      return g;
+    }
+    if (id === 'cones' && prop('P_pionnen')) {
+      for (let i = 0; i < 6; i++) {
+        const cone = cloneDecor(prop('P_pionnen'));
+        cone.position.set(-ROAD_W / 2 + 0.8 + i * (ROAD_W - 1.6) / 5, 0, (i % 2) * 0.3);
+        cone.rotation.y = i * 1.3;
+        g.add(cone);
+      }
+      return g;
+    }
     if (id === 'hay') {
       for (const x of [-2.2, 0, 2.2]) {
         const b = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.8, 1.0), this.mats.hay);
@@ -804,7 +821,7 @@ class Obstacles {
     for (const list of Object.values(this.pool)) {
       for (const obj of list) {
         obj.traverse((o) => {
-          if (o.geometry) o.geometry.dispose();
+          if (o.geometry && !o.userData.shared) o.geometry.dispose();
         });
       }
     }
@@ -846,7 +863,7 @@ export class World {
     // De weg volgt óók de bochtige wegas x(z) (curved-vlag); het gras is
     // 500 m breed rond x=0 en hoeft dus niet mee te buigen (max offset ±55 m).
     const asph = asphaltTextures();
-    const roadMat = new THREE.MeshStandardMaterial({ map: asph.map, bumpMap: asph.bump, bumpScale: 0.15, roughness: 0.95 });
+    const roadMat = asphaltDetail(new THREE.MeshStandardMaterial({ map: asph.map, bumpMap: asph.bump, bumpScale: 0.15, roughness: 0.95 }));
     const grassMat = groundMaterial();
     const placeChunk = (mesh, z) => {
       mesh.position.z = z + 30;
@@ -899,7 +916,34 @@ export class World {
     this.skirt.receiveShadow = false;
     scene.add(this.skirt);
 
-    this.buildMountains();
+    // Bergmassieven en beboste heuvels uit landscape.glb (wereld-verankerd,
+    // 0.4-5 km van de weg); zonder dat bestand de oude kegelbergen.
+    const massifs = decorTemplates('landscape', (t) => /^M\d/.test(t.name));
+    const hills = decorTemplates('landscape', (t) => /^H\d/.test(t.name));
+    if (massifs.length) {
+      this.mountains = null;
+      const placeFar = (min, max, sink) => (obj, z) => {
+        const side = rand(0, 1) < 0.5 ? -1 : 1;
+        const zf = z + rand(-200, 200);
+        const box = obj.userData.model.userData.box;
+        // voorkant (box.max.x) op min..max m van de wegas
+        const d = rand(min, max) + box.max.x;
+        obj.position.set(side * d + this.terrain.curveAt(zf), this.terrain.heightAt(zf) - sink, zf);
+        obj.rotation.y = (side > 0 ? Math.PI : 0) + rand(-0.35, 0.35);
+      };
+      const mkFar = (list, k) => (i) => {
+        const g = new THREE.Group();
+        g.userData.model = cloneDecor(list[(i + k) % list.length]);
+        g.add(g.userData.model);
+        return g;
+      };
+      this.massifs = new Scroller(scene, 10, 1300, mkFar(massifs, 0), placeFar(1400, 4200, 25), -2000);
+      this.foothills = hills.length
+        ? new Scroller(scene, 8, 700, mkFar(hills, 1), placeFar(380, 1200, 15), -1500)
+        : null;
+    } else {
+      this.buildMountains();
+    }
     this.buildClouds();
 
     // Bomen en struiken langs de route. Niet als losse exemplaren maar in
@@ -1172,6 +1216,56 @@ export class World {
       }
     );
 
+    // Wegmeubilair en erfafscheidingen uit props.glb, als rijen langs de weg.
+    this.propRows = [];
+    const propList = (re) => decorTemplates('props', (t) => re.test(t.name));
+    const addRow = (opts) => {
+      const list = propList(opts.re);
+      if (!list.length) return;
+      this.propRows.push(new Scroller(scene, opts.count, opts.spacing,
+        () => {
+          const g = new THREE.Group();
+          for (let i = 0; i < opts.n; i++) {
+            const c = cloneDecor(list[i % list.length]);
+            c.userData.dz = (i - (opts.n - 1) / 2) * opts.step;
+            g.add(c);
+          }
+          return g;
+        },
+        (obj, z) => {
+          const zf = z + rand(-opts.spacing * 0.3, opts.spacing * 0.3);
+          obj.visible = opts.visible ? opts.visible(zf) : true;
+          const side = opts.side ? opts.side() : (rand(0, 1) < 0.5 ? -1 : 1);
+          const dx = side * rand(opts.dx[0], opts.dx[1]);
+          obj.position.set(0, 0, 0);
+          for (const c of obj.children) {
+            const cz = zf + c.userData.dz;
+            const cx = this.terrain.curveAt(cz) + dx + (opts.jitter ? rand(-opts.jitter, opts.jitter) : 0);
+            c.position.set(cx, this.terrain.groundHeight(cx, cz) - (opts.sink ?? 0.02), cz);
+            c.rotation.y = Math.atan(this.terrain.curveSlopeAt(cz)) + (side > 0 ? Math.PI : 0) + (opts.yaw ? rand(-opts.yaw, opts.yaw) : 0);
+          }
+        },
+        opts.behind ?? 40
+      ));
+    };
+    // Witte bermpaaltjes (balises): om de ~50 m, links en rechts om en om.
+    let baliseSide = 1;
+    addRow({ re: /^P_balise$/, count: 20, spacing: 25, n: 1, step: 0, dx: [4.7, 4.9], side: () => (baliseSide = -baliseSide) });
+    // Vangrail langs steile stukken (afdalingen en cols).
+    addRow({ re: /^P_vangrail$/, count: 5, spacing: 140, n: 10, step: 4, dx: [5.0, 5.2],
+      visible: (zf) => Math.abs(this.terrain.slopeAt(zf)) > 0.045, behind: 60 });
+    // Houten weidehek of droge stenen muur langs de velden.
+    addRow({ re: /^P_hek_hout$/, count: 4, spacing: 160, n: 8, step: 4, dx: [10, 16],
+      visible: () => rand(0, 1) < 0.6, behind: 60 });
+    addRow({ re: /^P_stenen_muur$/, count: 4, spacing: 190, n: 7, step: 4, dx: [9, 15],
+      visible: () => rand(0, 1) < 0.55, behind: 60 });
+    // Ronde balen in het veld.
+    addRow({ re: /^P_rondebaal/, count: 5, spacing: 150, n: 4, step: 6, dx: [18, 30], jitter: 4, yaw: 3,
+      visible: (zf) => this.terrain.slopeAt(zf) < 0.03 && rand(0, 1) < 0.6, behind: 60 });
+    // Vlaggenmast met tricolore in de dorpen (publiekszones).
+    addRow({ re: /^P_tricolore_mast$/, count: 3, spacing: 120, n: 1, step: 0, dx: [6.5, 8],
+      visible: (zf) => this.course.zoneAt(zf).type === 'publiek' });
+
     // Spandoek-bogen over de weg; snappen (alleen vooruit) naar zonestarts.
     this.arches = new Scroller(scene, 3, 420,
       (i) => this.makeArch(i),
@@ -1197,7 +1291,17 @@ export class World {
 
     // Kilometerborden (in etappe-modus in "echte" etappe-kilometers)
     this.kmSigns = new Scroller(scene, 2, 500,
-      () => this.makeSign(1.3, 0.7),
+      () => {
+        const sign = this.makeSign(1.3, 0.7);
+        const stone = decorTemplates('props', (t) => t.name === 'P_kmpaal')[0];
+        if (stone) {
+          const k = cloneDecor(stone);
+          k.position.set(-0.2, 0, 1.6);
+          k.rotation.y = Math.PI; // naar de weg (-x vanaf de rechterberm)
+          sign.add(k);
+        }
+        return sign;
+      },
       (obj, z) => {
         obj.position.set(ROAD_W / 2 + 1.2 + this.terrain.curveAt(z), this.terrain.heightAt(z) - 0.05, z);
         obj.rotation.y = Math.atan(this.terrain.curveSlopeAt(z));
@@ -1572,7 +1676,10 @@ export class World {
     const hands = [];
     for (const side of [-1, 1]) {
       for (let i = 0; i < per; i++) {
-        const p = cloneDecor(this.pick(specs));
+        // verklede fans (duivel, banaan) zijn de uitzondering, niet de regel
+        let tpl = this.pick(specs);
+        if (/duivel|banaan/.test(tpl.name) && this.rand(0, 1) < 0.75) tpl = this.pick(specs);
+        const p = cloneDecor(tpl);
         const x = side * this.rand(4.1, 4.6) + this.rand(0, 0.5) * side * (i % 2);
         const z = -6 + (i + 0.5) * (12 / per) + this.rand(-0.25, 0.25);
         p.position.set(x, 0, z);
@@ -1583,6 +1690,18 @@ export class World {
         crowd.add(p);
         const free = p.children.find((c) => /_Arm[LR]$/.test(c.name) && c.userData.free);
         if (free) hands.push(free);
+      }
+    }
+    // Metalen dranghekken vóór de haag, zoals op de Tour-cols.
+    const hek = decorTemplates('props', (t) => /^P_dranghek/.test(t.name));
+    if (hek.length) {
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 5; i++) {
+          const h = cloneDecor(hek[(i + (side > 0 ? 2 : 0)) % hek.length]);
+          h.position.set(side * 3.85, 0, -6 + 1.25 + i * 2.5);
+          h.rotation.y = side < 0 ? 0 : Math.PI; // voorkant (+x) naar de weg
+          crowd.add(h);
+        }
       }
     }
     // Fakkel-ankers vóór het samenvoegen uitrekenen (polspositie in haag-ruimte).
@@ -2061,7 +2180,9 @@ export class World {
     // wolken deinen mee met de helft van de terreinhoogte zodat ze op cols
     // niet ineens laag hangen.
     const curve = this.terrain.curveAt(playerZ);
-    this.mountains.position.set(curve, 0, playerZ);
+    if (this.mountains) this.mountains.position.set(curve, 0, playerZ);
+    if (this.massifs) this.massifs.update(playerZ, 2500);
+    if (this.foothills) this.foothills.update(playerZ, 1600);
     this.skirt.position.set(curve, this.terrain.heightAt(playerZ) - 45, playerZ);
     this.clouds.position.set(curve, this.terrain.heightAt(playerZ) * 0.5, playerZ);
     for (const cl of this.clouds.children) {
@@ -2116,6 +2237,7 @@ export class World {
     // despawnt een vooruit-gesnapte zone-boog zichtbaar vlak voor de speler.
     this.arches.update(playerZ, 200);
     this.kmSigns.update(playerZ);
+    for (const r of this.propRows) r.update(playerZ, 60);
     this.bergSigns.update(playerZ);
     this.obstacles.update(playerZ, time);
     this.powerups.update(playerZ, time);

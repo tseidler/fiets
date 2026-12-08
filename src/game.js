@@ -7,6 +7,7 @@ import { RNG } from './rng.js';
 import { buildRig, disposeObject } from './models.js';
 import { PU_DEFS } from './powerups.js';
 import { buildSky, PostFX } from './render.js';
+import { farHaze } from './envModels.js';
 import { sfx } from './audio.js';
 
 const GRAVITY = 22;
@@ -102,6 +103,7 @@ export class Race {
     // (lineair, HDR — wordt samen met de lucht getonemapt).
     this.scene.background = null;
     this.scene.fog = new THREE.FogExp2(this.skyFx.horizon, amb.haze);
+    farHaze.value = amb.haze * 0.38; // verre bergen: dunnere luchtperspectief-nevel
     this.post = new PostFX(renderer, this.scene, this.camera, this.skyFx.grade);
     this.world.grass.setVisible(this.post.quality === 'hoog');
     this.rig = buildRig(char, bike);
