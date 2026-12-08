@@ -81,9 +81,10 @@ function renderCards() {
     const card = document.createElement('div');
     card.className = 'card' + (i === selected ? ' selected' : '');
     if (state === 'char') {
-      card.innerHTML = `${jerseySwatch(item.jersey)}<h3>${item.name}</h3><div class="card-title">${item.title}</div><p>${item.desc}</p>${statBars(item.stats)}`;
+      card.innerHTML = `${jerseySwatch(item.jersey)}<h3>${item.name}</h3><div class="card-title">${item.title}</div><p>${item.desc}</p>` +
+        `<p class="stage-meta">${item.mass} kg · basis ${item.ftp} W · sprint ${item.sprint} W</p>${statBars(item.stats)}`;
     } else if (state === 'bike') {
-      card.innerHTML = `${colorSwatch(item.color, item.type)}<h3>${item.name}</h3><div class="card-title">${BIKE_MODELS[item.model] ?? ''}</div>${statBars(item.stats)}`;
+      card.innerHTML = `${colorSwatch(item.color, item.type)}<h3>${item.name}</h3><div class="card-title">${BIKE_MODELS[item.model] ?? ''} · ${item.mass} kg</div>${statBars(item.stats)}`;
     } else if (item === null) {
       // Willekeurig gegenereerd parcours (dobbelsteen).
       card.innerHTML = `<div class="stage-profile dice">🎲</div><h3>Willekeurig</h3><div class="card-title">Oneindig parcours</div><p class="stage-meta">Elke rit een uniek parcours — hoe ver kom jij?</p>`;
@@ -160,6 +161,7 @@ function startRace() {
         (stats.stageName ? `<div class="go-row"><span>Tijd</span><b>${fmtTime(stats.time)}</b></div>` : '') +
         `<div class="go-row"><span>Obstakels overleefd</span><b>${stats.jumps}</b></div>` +
         `<div class="go-row"><span>Topsnelheid</span><b>${Math.round(stats.maxSpeed)} km/u</b></div>` +
+        `<div class="go-row"><span>Gem. vermogen</span><b>${Math.round(stats.avgPower)} W</b></div>` +
         `<div class="go-row"><span>Record</span><b>${(stats.best / 1000).toFixed(2)} km${stats.newBest ? ' — NIEUW RECORD! 🏆' : ''}</b></div>` +
         `<div class="go-row"><span>Parcours</span><b>#${stats.seed.toString(36)}</b></div>`;
       setScreen('screen-gameover');

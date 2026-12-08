@@ -16,6 +16,8 @@ const IDS = Object.keys(PU_DEFS);
 // fiets/renner-combinatie haalt met een sprong vanaf stilstand ~0.71 m lift,
 // genoeg voor de pickup-drempel van 0.65 in game.js.
 export const FLOAT_H = 2.3;
+// Dwarsposities (m t.o.v. de wegas, +x = links) waar een bubbel kan hangen.
+const LANES = [-2.2, 0, 2.2];
 
 function starShape() {
   const s = new THREE.Shape();
@@ -154,9 +156,11 @@ export class Powerups {
     this.pool[id] = this.pool[id] || [];
     const obj = this.pool[id].pop() ?? this.build(id);
     const oy = this.terrain.heightAt(z);
-    obj.position.set(this.terrain.curveAt(z), oy + FLOAT_H, z);
+    // Links, midden of rechts op de weg: ernaartoe sturen én springen.
+    const x = LANES[Math.floor(this.rng.next() * LANES.length)];
+    obj.position.set(this.terrain.curveAt(z) + x, oy + FLOAT_H, z);
     this.scene.add(obj);
-    this.active.push({ id, obj, z, oy, t0: time });
+    this.active.push({ id, obj, z, x, oy, t0: time });
   }
 
   collect(o) {

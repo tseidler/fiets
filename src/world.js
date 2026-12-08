@@ -391,18 +391,24 @@ class Course {
   }
 }
 
+// lat = hoe het obstakel dwars op de weg ligt (de speler kan sturen):
+//   full: over de hele breedte — springen;
+//   gap:  laat aan één kant een gat van 2.1-2.9 m — springen of eromheen;
+//   free: smal, ergens op de weg;
+//   move: loopt over de weg, de game leest xa/xb per frame (anim*).
+// span = [links, rechts] in lokale x (m), de breedte van het model.
 const OB_DEFS = {
-  hay: { h: 0.8, d: 1.0, weight: 3, minDist: 0 },
-  cones: { h: 0.5, d: 0.6, weight: 2, minDist: 0 },
-  log: { h: 0.64, d: 0.7, weight: 2, minDist: 350 },
-  barrier: { h: 0.85, d: 0.3, weight: 1.5, minDist: 700 },
-  pave: { h: 0.05, d: 10, weight: 1.7, minDist: 500, pave: true },
+  hay: { h: 0.8, d: 1.0, weight: 3, minDist: 0, lat: 'gap', span: [-2.75, 2.9] },
+  cones: { h: 0.5, d: 0.6, weight: 2, minDist: 0, lat: 'gap', span: [-1.7, 1.7] },
+  log: { h: 0.64, d: 0.7, weight: 2, minDist: 350, lat: 'full' },
+  barrier: { h: 0.85, d: 0.3, weight: 1.5, minDist: 700, lat: 'full' },
+  pave: { h: 0.05, d: 10, weight: 1.7, minDist: 500, pave: true, lat: 'full' },
   // De pretobstakels: overstekende eendjes, een bananenpak dat oversteekt en
   // valt, een valpartij van 3-5 renners en (heel af en toe) een beer.
-  ducks: { h: 0.45, d: 0.9, weight: 1.6, minDist: 250 },
-  banana: { h: 0.7, d: 0.6, weight: 1.2, minDist: 500 },
-  pileup: { h: 0.75, d: 2.4, weight: 1.2, minDist: 700 },
-  bear: { h: 0.88, d: 0.9, weight: 1.0, minDist: 900 },
+  ducks: { h: 0.45, d: 0.9, weight: 1.6, minDist: 250, lat: 'move' },
+  banana: { h: 0.7, d: 0.6, weight: 1.2, minDist: 500, lat: 'move' },
+  pileup: { h: 0.75, d: 2.4, weight: 1.2, minDist: 700, lat: 'gap', span: [-2.3, 2.3] },
+  bear: { h: 0.88, d: 0.9, weight: 1.0, minDist: 900, lat: 'free', span: [-0.55, 0.55] },
 };
 
 class Obstacles {
@@ -447,14 +453,17 @@ class Obstacles {
     // botsingsmaten in OB_DEFS); anders de primitieven hieronder.
     const prop = (name) => decorTemplates('props', (t) => t.name === name)[0];
     const MODEL = { hay: 'P_hooibalen', log: 'P_boomstam', barrier: 'P_wegafzetting' };
+    // Hooibalen iets smaller dan de weg, zodat er naast een gat overblijft.
+    if (id === 'hay') g.scale.x = 0.85;
     if (MODEL[id] && prop(MODEL[id])) {
       g.add(cloneDecor(prop(MODEL[id])));
       return g;
     }
+    // Pionnen: rij van 4 over 3 m (span ±1.7 incl. voet).
     if (id === 'cones' && prop('P_pionnen')) {
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 4; i++) {
         const cone = cloneDecor(prop('P_pionnen'));
-        cone.position.set(-ROAD_W / 2 + 0.8 + i * (ROAD_W - 1.6) / 5, 0, (i % 2) * 0.3);
+        cone.position.set(-1.5 + i, 0, (i % 2) * 0.3);
         cone.rotation.y = i * 1.3;
         g.add(cone);
       }
@@ -481,9 +490,9 @@ class Obstacles {
         g.add(end);
       }
     } else if (id === 'cones') {
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 4; i++) {
         const cone = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.5, 10), this.mats.cone);
-        cone.position.set(-ROAD_W / 2 + 0.8 + i * (ROAD_W - 1.6) / 5, 0.25, (i % 2) * 0.3);
+        cone.position.set(-1.5 + i, 0.25, (i % 2) * 0.3);
         g.add(cone);
       }
     } else if (id === 'barrier') {
@@ -575,7 +584,7 @@ class Obstacles {
           rig.position.y = 0.22;
           const u = new THREE.Group();
           u.add(rig);
-          u.position.set(-2.3 + (i * 4.6) / Math.max(1, n - 1) + this.rng.range(-0.3, 0.3), 0, this.rng.range(-0.9, 0.9));
+          u.position.set(-1.3 + (i * 2.6) / Math.max(1, n - 1) + this.rng.range(-0.2, 0.2), 0, this.rng.range(-0.9, 0.9));
           u.rotation.y = this.rng.next() * Math.PI * 2;
           g.add(u);
         }
@@ -608,7 +617,7 @@ class Obstacles {
         leg.rotation.z = Math.PI / 2 - 0.5;
         leg.position.set(-0.25, 0.16, 0.55);
         u.add(leg);
-        u.position.set(-2.3 + (i * 4.6) / Math.max(1, n - 1) + this.rng.range(-0.3, 0.3), 0, this.rng.range(-0.9, 0.9));
+        u.position.set(-1.3 + (i * 2.6) / Math.max(1, n - 1) + this.rng.range(-0.2, 0.2), 0, this.rng.range(-0.9, 0.9));
         u.rotation.y = this.rng.next() * Math.PI * 2;
         g.add(u);
       }
@@ -666,7 +675,18 @@ class Obstacles {
     this.pool[id] = this.pool[id] || [];
     const obj = this.pool[id].pop() ?? this.build(id);
     const oy = this.terrain.heightAt(z);
-    obj.position.set(this.terrain.curveAt(z), oy, z);
+    // Dwarspositie: gat links of rechts, of vrij ergens op de weg. xa/xb is
+    // de bezette strook t.o.v. de wegas (+x = links), voor de botsing.
+    let off = 0;
+    if (def.lat === 'gap') {
+      const gap = this.rng.range(2.1, 2.9);
+      off = this.rng.chance(0.5) ? -ROAD_W / 2 + gap - def.span[0] : ROAD_W / 2 - gap - def.span[1];
+    } else if (def.lat === 'free') {
+      off = this.rng.range(-2.6, 2.6);
+    }
+    const xa = def.span ? def.span[0] + off : -Infinity;
+    const xb = def.span ? def.span[1] + off : Infinity;
+    obj.position.set(this.terrain.curveAt(z) + off, oy, z);
     // Dwars op de bochtige wegas; volledige reset omdat objecten gepoold zijn.
     obj.rotation.set(
       def.pave ? -Math.atan(this.terrain.slopeAt(z)) : 0,
@@ -676,7 +696,7 @@ class Obstacles {
     this.scene.add(obj);
     // t0: spawn-tijd voor de geanimeerde obstakels (eendjes, bananenpak);
     // pooled hergebruik herstart zo vanzelf hun act.
-    this.active.push({ id, obj, z, h: def.h, d: def.d, pave: !!def.pave, counted: false, oy, t0: time });
+    this.active.push({ id, obj, z, xa, xb, h: def.h, d: def.d, pave: !!def.pave, counted: false, oy, t0: time });
     return def;
   }
 
@@ -690,6 +710,9 @@ class Obstacles {
     const a = o.obj.userData.actor;
     a.position.x = -2.8 + lin * 5.6;
     a.rotation.y = fwd ? 0 : Math.PI;
+    // Kuikens lopen achter mama: de rij strekt zich uit tegen de looprichting in.
+    o.xa = fwd ? a.position.x - 1.9 : a.position.x - 0.35;
+    o.xb = fwd ? a.position.x + 0.35 : a.position.x + 1.9;
     const ducks = o.obj.userData.ducks;
     for (let i = 0; i < ducks.length; i++) {
       ducks[i].position.y = Math.abs(Math.sin(time * 7 + i * 1.1)) * 0.06;
@@ -707,9 +730,14 @@ class Obstacles {
     if (age < WALK) {
       a.position.x = -4.6 + (age / WALK) * 5.5;
       a.rotation.z = Math.sin(time * 10) * 0.14; // rent waggelend over
+      o.xa = a.position.x - 0.35;
+      o.xb = a.position.x + 0.35;
     } else {
       const f = Math.min(1, (age - WALK) / FALL);
       a.position.x = 0.9 + f * 0.2;
+      // Ligt voorover naar +x: van de voeten tot ~1.8 m verder.
+      o.xa = 0.8;
+      o.xb = a.position.x + f * 1.8 + 0.3;
       a.rotation.z = -f * (Math.PI / 2 - 0.06) + (f >= 1 ? Math.sin(time * 2.2) * 0.015 : 0);
     }
   }

@@ -100,6 +100,28 @@
       text-shadow: 2px 2px 0 rgba(0,0,0,0.6);
     }
     #hud-speed b { font-size: 52px; color: #ffd600; }
+    /* Watts + stamina onder de snelheid. Het streepje op de wattbalk is het
+       basiswattage: daarboven loopt stamina leeg, daaronder vult hij bij. */
+    #hud-power {
+      position: absolute; top: 92px; left: 26px; width: 210px;
+      font-family: 'Arial Black', sans-serif; font-style: italic;
+      text-shadow: 2px 2px 0 rgba(0,0,0,0.6);
+    }
+    #hud-power .num { font-size: 20px; }
+    #hud-power .num b { font-size: 34px; color: #fff; }
+    .meter {
+      position: relative; height: 12px; margin: 3px 0 8px; border-radius: 6px;
+      background: rgba(13,16,23,0.6); border: 2px solid rgba(255,255,255,0.25); overflow: hidden;
+    }
+    .meter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 4px; }
+    #power-fill { background: #6ee76e; }
+    #power-fill.over { background: #ff9a2e; }
+    #power-ftp { position: absolute; top: -2px; bottom: -2px; width: 3px; background: #fff; box-shadow: 0 0 3px #000; }
+    #stamina-fill { background: #3db4ff; transition: width 0.1s linear; }
+    .meter-label { font-size: 12px; font-style: normal; letter-spacing: 1px; color: #c8cfdc; }
+    #hud-stamina.exhausted #stamina-fill { background: #ff3b4e; }
+    #hud-stamina.exhausted .meter { animation: blinkred 0.5s steps(2) infinite; }
+    @keyframes blinkred { 50% { border-color: #ff3b4e; } }
     #hud-dist {
       position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
       font-family: 'Arial Black', sans-serif; font-style: italic; font-size: 34px;
@@ -185,10 +207,13 @@
   <div id="ui">
     <div id="screen-title" class="screen">
       <div class="logo">FIETS!</div>
-      <div class="subtitle">Een oneindige rit vol Tour de France — trap, spring en overleef het parcours</div>
+      <div class="subtitle">Een oneindige rit vol Tour de France — verdeel je krachten, spring en overleef het parcours</div>
       <div class="blink">DRUK OP ENTER OM TE STARTEN</div>
       <div class="credits">
-        De renner trapt vanzelf &nbsp;·&nbsp; Remmen: houd <span class="key">J</span> vast &nbsp;·&nbsp;
+        Harder / zachter trappen: <span class="key">W</span> <span class="key">S</span> of <span class="key">I</span> <span class="key">K</span> &nbsp;·&nbsp;
+        Sturen: <span class="key">A</span> <span class="key">D</span> of <span class="key">J</span> <span class="key">L</span> &nbsp;·&nbsp;
+        Op 0 W <span class="key">S</span> vasthouden = remmen<br>
+        Boven je basiswattage loopt je stamina leeg — is hij op, dan moet je even rustig trappen &nbsp;·&nbsp;
         Springen: <span class="key">SPATIE</span> &nbsp;·&nbsp; Power-up: <span class="key">F</span> &nbsp;·&nbsp;
         Camera: <span class="key">V</span> &nbsp;·&nbsp; Pauze: <span class="key">P</span> &nbsp;·&nbsp; Beeld: <span class="key">Q</span>
       </div>
@@ -202,6 +227,14 @@
 
     <div id="hud" class="hidden">
       <div id="hud-speed"><b id="speed-num">0</b> km/u</div>
+      <div id="hud-power">
+        <div class="num"><b id="power-num">0</b> W</div>
+        <div class="meter"><i id="power-fill"></i><span id="power-ftp"></span></div>
+        <div id="hud-stamina">
+          <div class="meter-label">STAMINA</div>
+          <div class="meter"><i id="stamina-fill"></i></div>
+        </div>
+      </div>
       <div id="hud-dist">0 m</div>
       <div id="hud-right">
         <div id="hud-hearts">❤❤❤</div>
@@ -213,9 +246,7 @@
         <div id="item-fx"></div>
       </div>
       <div id="hud-keys">
-        <span id="key-j" class="key">J</span>
-        <span class="sep">vasthouden = remmen</span>
-        <span id="hud-jump-hint">SPATIE = springen &nbsp;·&nbsp; V = camera</span>
+        <span id="hud-jump-hint">W/S = harder/zachter &nbsp;·&nbsp; A/D = sturen &nbsp;·&nbsp; SPATIE = springen &nbsp;·&nbsp; V = camera</span>
       </div>
     </div>
 

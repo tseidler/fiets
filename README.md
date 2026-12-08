@@ -15,10 +15,13 @@ Open daarna http://localhost:5173 in Chrome.
 
 | Toets | Actie |
 |---|---|
-| *(vanzelf)* | De renner trapt automatisch door tot zijn topsnelheid; bergop gaat het trager |
-| **J** (vasthouden) | Remmen |
+| **W** / **I** | Harder trappen (meer watt) |
+| **S** / **K** | Zachter trappen; op 0 W vasthouden = remmen |
+| **A** / **J** | Naar links sturen |
+| **D** / **L** | Naar rechts sturen |
 | **Spatie** | Springen over obstakels |
-| **V** | Wissel camerastandpunt (veraf / dichtbij / zijkant / zijkant dichtbij) |
+| **F** | Power-up gebruiken |
+| **V** | Wissel camerastandpunt (over de schouder / vlak achter) |
 | **P** | Pauze |
 | **Q** | Beeldkwaliteit hoog / laag |
 | **Esc** | Terug naar menu |
@@ -26,9 +29,10 @@ Open daarna http://localhost:5173 in Chrome.
 
 ## Spel
 
-- Kies 1 van de 3 renners: **Jef** (gele trui, allrounder), **Pien** (bolletjestrui, springt het hoogst), **Bram** (groene trui, sprint het hardst).
-- Kies 1 van de 10 fietsen: 5 racefietsen (sneller) en 5 mountainbikes (springen hoger en rijden beter over kasseien).
-- Het parcours is oneindig. Ontwijk strobalen, boomstammen, hekken en pionnen door te springen; kasseienstroken (pavé) remmen je af — vooral op een racefiets.
+- Kies 1 van de 3 renners: **Jef** (gele trui, allrounder, 72 kg / 300 W), **Pien** (bolletjestrui, lichte klimmer, 54 kg / 250 W, springt het hoogst), **Bram** (groene trui, sprinter, 84 kg / 330 W).
+- Kies 1 van de 10 fietsen: 5 racefietsen (licht en aero) en 5 mountainbikes (zwaarder, maar springen hoger en rijden beter over kasseien).
+- **Watts en stamina.** Je kiest zelf hoe hard je trapt. Trap je je basiswattage (het witte streepje op de wattmeter), dan blijft je stamina gelijk; trap je meer, dan loopt hij leeg; trap je minder, dan vult hij bij. Is je stamina op, dan zak je terug naar 2/3 van je basiswattage tot hij weer op 30% staat. Lichte renners en fietsen hebben bergop minder watt nodig.
+- Het parcours is oneindig. Stuur om strobalen, pionnen, een valpartij of een beer heen, of spring eroverheen; boomstammen en hekken liggen over de hele weg. Kasseienstroken (pavé) en de berm remmen je af — vooral op een racefiets. Power-ups hangen links, midden of rechts boven de weg.
 - Je hebt 3 levens. Drie keer vallen ("Chute!") betekent einde rit. Je afstand is je score; het record wordt lokaal bewaard.
 
 ## Aanpassen
@@ -49,4 +53,4 @@ Open daarna http://localhost:5173 in Chrome.
   Opnieuw bouwen: `blender -b -P tools/decor/build_<naam>.py` (voeg `-- --render` toe voor previews). `src/envModels.js` laadt ze; `src/world.js` kiest per plek wat er komt (naaldbomen op de cols, platanen in de allées, het dorp bij publiekszones).
 - Grondtexturen (PBR, naadloos): `public/textures/`, gemaakt door `tools/textures/build_textures.py` (`blender -b -P tools/textures/build_textures.py`).
 - Beeld: `src/render.js` (lucht, omgevingslicht, nevel, post-processing; toets **Q** wisselt hoog/laag), `src/grass.js` (3D-gras), `src/groundMaterial.js` (grond, berm, kasseien) en `terrain.groundHeight` (heuvels naast de weg).
-- Fysica (zwaartekracht, sprong, uitrollen): `src/game.js`
+- Vermogen, snelheid en stamina: `src/physics.js` (arcade-afstelling bovenin; tests: `npm test`). Sprong, sturen en camera: `src/game.js`
