@@ -532,6 +532,14 @@ class Obstacles {
       // Persoon in bananenpak, pivot bij de voeten (valt om rond de origin).
       const actor = new THREE.Group();
       g.userData.actor = actor;
+      // Liefst de echte bananenfan uit het publiek; hij kijkt naar +x, de
+      // looprichting over de weg, en valt dus voorover (animBanana).
+      const fan = decorTemplates('spectators', (t) => /banaan/.test(t.name))[0];
+      if (fan) {
+        actor.add(cloneDecor(fan));
+        g.add(actor);
+        return g;
+      }
       const suit = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.7, 4, 10), this.mats.banana);
       suit.scale.set(0.8, 1, 0.62);
       suit.position.y = 0.72;
