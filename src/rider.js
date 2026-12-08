@@ -5,12 +5,16 @@
 //   - bekken op het zadel (anker 'saddle' uit het fietsmodel),
 //   - romphoek zó dat de handen het stuur halen met gebogen ellebogen,
 //   - armen via 2-bone-IK naar het handanker (tijdritfiets: ellebogen op de
-//     armsteunen), hoofd omhoog zodat de renner vooruit kijkt,
+//     armsteunen), hoofd omhoog zodat de renner vooruit kijkt; de hand is
+//     een vuist om een dwarse stang (MTB) en wordt op de remkappen en het
+//     opzetstuur een kwartslag gedraaid (duim boven),
 //   - benen: hip/knee/foot-groups die buildRig in models.js elke frame via IK
 //     op de pedalen zet (voet blijft vlak, enkel achter de pedaalas).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { riderJerseyTexture, sleeveTexture } from './textures.js';
+import {
+  riderJerseyTexture, sleeveTexture, raceNumberTexture, bibTexture, riderSockTexture, fabricNormalTexture,
+} from './textures.js';
 
 // Maten: moeten gelijk zijn aan tools/bikes/build_rider.py.
 const UPPER = 0.29, FORE = 0.30, THIGH = 0.43, SHIN = 0.43;
@@ -23,7 +27,12 @@ const HEAD_PITCH = 0.12; // absolute hoofdhoek: blik vooruit, iets omlaag
 export const ANKLE_UP = 0.092, ANKLE_BACK = -0.08;
 export const FOOT_TILT = 0.08;
 
-const PARTS = ['Torso', 'Head', 'UpperArmL', 'UpperArmR', 'ForearmL', 'ForearmR', 'Thigh', 'Shin', 'Foot'];
+// Het handanker van de racefiets ligt bovenop de remkap; de vuist grijpt om
+// de kap zelf (lager). Op het opzetstuur van de tijdritfiets idem.
+const HOOD_DROP = 0.04, EXT_DROP = 0.022;
+
+// L = linkerkant van de renner (spel +x); de L-delen zijn in het model al gespiegeld.
+const PARTS = ['Torso', 'Head', ...['UpperArm', 'Forearm', 'Hand', 'Thigh', 'Shin', 'Foot'].flatMap((n) => [`${n}L`, `${n}R`])];
 const SOCK_ACCENT = { yellow: 0xdca800, polka: 0xe02020, green: 0x1d8a3a };
 
 let parts = null;
@@ -52,17 +61,51 @@ export async function preloadRiderModel() {
 
 export const hasRiderModel = () => parts !== null;
 
-// Per renner eigen materialen voor huid, trui, mouwen, helm en sokrand; de
-// rest (broek, schoenen, bril...) blijft gedeeld met het template.
+// Lycra: fijne breistructuur (normal map) en een zachte glans onder een
+// scherende hoek (sheen). Alle modelmaterialen dragen het kleurattribuut van
+// het model (ambient occlusion × kleurvariatie) → vertexColors.
+function lycra(opts, repX, repY) {
+  return new THREE.MeshPhysicalMaterial({
+    roughness: 0.6, vertexColors: true, sheen: 0.25, sheenRoughness: 0.5, sheenColor: 0xffffff,
+    normalMap: fabricNormalTexture(repX, repY), normalScale: new THREE.Vector2(0.25, 0.25), ...opts,
+  });
+}
+
+// Materialen die voor alle renners gelijk zijn (broek): één keer gemaakt.
+let sharedMats = null;
+function sharedMaterials() {
+  if (!sharedMats) {
+    sharedMats = {
+      Lycra: lycra({ color: 0x15161b, roughness: 0.5, sheen: 0.12 }, 110, 60),
+      BibLeg: lycra({ map: bibTexture(), roughness: 0.5, sheen: 0.12 }, 100, 60),
+    };
+    for (const m of Object.values(sharedMats)) m.userData.shared = true;
+  }
+  return sharedMats;
+}
+
+// Per renner eigen materialen voor huid, trui, mouwen, helm, sokken en
+// rugnummer; de rest (schoenen, bril, handschoenen...) blijft gedeeld met het
+// template. De huid houdt de kleurvariatie van het model (blos,
+// lippen, wenkbrauwen) en wordt alleen getint met de huidskleur van de renner.
 function riderMaterials(char, number) {
+  const accent = SOCK_ACCENT[char.jersey] ?? 0x17181c;
   return {
-    Skin: new THREE.MeshStandardMaterial({ color: char.skin, roughness: 0.62 }),
-    Jersey: new THREE.MeshStandardMaterial({ map: riderJerseyTexture(char.jersey, number), roughness: 0.62 }),
-    Sleeve: new THREE.MeshStandardMaterial({ map: sleeveTexture(char.jersey), roughness: 0.62 }),
+    ...sharedMaterials(),
+    Skin: new THREE.MeshStandardMaterial({ color: char.skin, roughness: 0.52, vertexColors: true }),
+    Jersey: lycra({ map: riderJerseyTexture(char.jersey) }, 180, 140),
+    Sleeve: lycra({ map: sleeveTexture(char.jersey) }, 64, 40),
     Helmet: new THREE.MeshPhysicalMaterial({
-      color: char.helmet, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.15,
+      color: char.helmet, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12, vertexColors: true,
     }),
-    SockAccent: new THREE.MeshStandardMaterial({ color: SOCK_ACCENT[char.jersey] ?? 0x17181c, roughness: 0.7 }),
+    Sock: new THREE.MeshStandardMaterial({
+      map: riderSockTexture(accent), roughness: 0.85, vertexColors: true,
+      normalMap: fabricNormalTexture(50, 42), normalScale: new THREE.Vector2(0.3, 0.3),
+    }),
+    SockAccent: new THREE.MeshStandardMaterial({ color: accent, roughness: 0.7, vertexColors: true }),
+    RaceNumber: new THREE.MeshStandardMaterial({
+      map: raceNumberTexture(number), roughness: 0.85, vertexColors: true, side: THREE.DoubleSide,
+    }),
   };
 }
 
@@ -133,8 +176,11 @@ export function buildRealRider(char, bike, anchors, number) {
   const g = new THREE.Group();
   const sad = anchors?.saddle;
   const hip = new THREE.Vector3(0, (sad ? sad[1] : 1.0) + HIP_ABOVE_SADDLE, sad ? sad[2] : -0.27);
-  const H = anchors?.hands ?? (isMtb ? [0.25, 1.1, 0.45] : [0.2, 1.0, 0.54]);
+  const H = [...(anchors?.hands ?? (isMtb ? [0.25, 1.1, 0.45] : [0.2, 1.0, 0.54]))];
   const E = anchors?.elbows ?? null;
+  // Greep: dwarse stang (MTB) of duim-boven op remkap/opzetstuur.
+  const neutral = !isMtb;
+  if (neutral && anchors?.hands) H[1] -= E ? EXT_DROP : HOOD_DROP;
   const handL = new THREE.Vector3(H[0], H[1], H[2]);
   const elbowL = E ? new THREE.Vector3(E[0], E[1], E[2]) : null;
 
@@ -169,20 +215,23 @@ export function buildRealRider(char, bike, anchors, number) {
     const fore = new THREE.Group();
     const end = el.clone().add(hand.clone().sub(el).normalize().multiplyScalar(FORE));
     orientLimb(fore, el, end);
-    fore.add(cloneWith(`Forearm${sfx}`, mats));
+    const fist = cloneWith(`Hand${sfx}`, mats);
+    if (neutral) fist.rotation.y = side * Math.PI / 2;
+    fore.add(cloneWith(`Forearm${sfx}`, mats), fist);
     g.add(upper, fore);
   }
 
   const mkLeg = (side) => {
+    const sfx = side > 0 ? 'L' : 'R';
     const hipG = new THREE.Group();
     hipG.position.set(HIP_X * side, hip.y, hip.z);
-    hipG.add(cloneWith('Thigh', mats));
+    hipG.add(cloneWith(`Thigh${sfx}`, mats));
     const knee = new THREE.Group();
     knee.position.y = -THIGH;
-    knee.add(cloneWith('Shin', mats));
+    knee.add(cloneWith(`Shin${sfx}`, mats));
     const foot = new THREE.Group();
     foot.position.y = -SHIN;
-    foot.add(cloneWith('Foot', mats));
+    foot.add(cloneWith(`Foot${sfx}`, mats));
     knee.add(foot);
     hipG.add(knee);
     g.add(hipG);

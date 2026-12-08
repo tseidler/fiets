@@ -121,60 +121,77 @@ export function jerseyTexture(kind, number = 1) {
 
 // Trui voor de renner uit public/models/rider.glb (zie tools/bikes/build_rider.py):
 // u rond de romp (0 = linkerzij, 0.25 = rug, 0.5 = rechterzij, 0.75 = borst),
-// v van zitvlak (0) naar nek (1). glTF-UV's: canvas-y = (1 - v) * 512 met
-// flipY = false. De trui loopt van de zoom (v = 0.30, y ≈ 358) tot de kraag.
-export function riderJerseyTexture(kind, number = 1) {
-  const t = makeTex(`rjersey:${kind}:${number}`, 512, 512, (g) => {
+// v = (h + 0.105) / 0.70 met h de hoogte boven de heupen (zitvlak → kraag).
+// glTF-UV's met flipY = false: canvas-y = (1 - v) * hoogte. Rond de borst is
+// één pixel breder dan hoog (omtrek ≈ 0.9 m op 1024 px tegen 0.70 m hoogte):
+// tekst en bolletjes worden met factor SY verticaal uitgerekt.
+const RJ = 1024;
+const RJ_SY = 1.29;
+const rjY = (h) => (1 - (h + 0.105) / 0.7) * RJ;
+
+export function riderJerseyTexture(kind) {
+  const t = makeTex(`rjersey2:${kind}`, RJ, RJ, (g) => {
+    const dark = kind === 'green' ? '#ffffff' : '#14161c';
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
-    g.fillRect(0, 0, 512, 512);
-    // zijpanelen onder de armen
+    g.fillRect(0, 0, RJ, RJ);
+    // zijpanelen onder de armen, met platte naden
     g.fillStyle = JERSEY_SIDE[kind] ?? '#e0e0e0';
-    for (const x of [0, 256, 512]) g.fillRect(x - 26, 0, 52, 512);
-    g.fillStyle = 'rgba(0,0,0,0.045)';
-    for (let y = 0; y < 512; y += 3) g.fillRect(0, y, 512, 1);
+    for (const x of [0, 512, 1024]) g.fillRect(x - 44, rjY(0.4), 88, RJ);
     if (kind === 'polka') {
       g.fillStyle = '#e02020';
-      for (let y = 0; y < 9; y++) {
-        for (let x = 0; x < 12; x++) {
+      for (let y = 0; y < 14; y++) {
+        for (let x = 0; x < 13; x++) {
           g.beginPath();
-          g.arc(x * 43 + (y % 2 ? 21 : 0), y * 42 + 12, 10, 0, Math.PI * 2);
+          g.ellipse(x * 80 + (y % 2 ? 40 : 0), y * 78 + 20, 19, 19 * RJ_SY, 0, 0, Math.PI * 2);
           g.fill();
         }
       }
     }
-    // kraag, zoom en rits op de borst
-    g.fillStyle = 'rgba(20,22,28,0.85)';
-    g.fillRect(0, 0, 512, 16);
-    g.fillRect(0, 344, 512, 14);
-    g.fillStyle = 'rgba(20,22,28,0.5)';
-    g.fillRect(382, 16, 4, 328);
+    g.strokeStyle = 'rgba(0,0,0,0.22)';
+    g.lineWidth = 2;
+    for (const x of [44, 468, 556, 980]) {
+      g.beginPath();
+      g.moveTo(x, rjY(0.4));
+      g.lineTo(x, RJ);
+      g.stroke();
+    }
+    // kraag en rits-beleg op de borst
+    g.fillStyle = JERSEY_SIDE[kind] ?? '#e0e0e0';
+    g.fillRect(0, 0, RJ, rjY(0.566));
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.fillRect(0, rjY(0.566), RJ, 3);
+    g.fillStyle = 'rgba(0,0,0,0.16)';
+    g.fillRect(768 - 9, 0, 18, RJ);
     // borst: logo
+    const text = (str, x, h, px, maxW, font = 'italic 900') => {
+      g.save();
+      g.translate(x, rjY(h));
+      g.scale(1, RJ_SY);
+      g.font = `${font} ${px}px "Arial Black", Arial, sans-serif`;
+      g.fillText(str, 0, 0, maxW);
+      g.restore();
+    };
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillStyle = kind === 'green' ? '#ffffff' : '#14161c';
-    g.font = 'italic 900 42px "Arial Black", Arial, sans-serif';
-    g.fillText('FIETS!', 384, 200, 120);
-    g.font = '700 17px Arial, sans-serif';
-    g.fillText('TEAM TERRY', 384, 236, 110);
-    // rug: logo over de schouders, rugnummer, drie zakken onderaan
-    g.font = 'italic 900 34px "Arial Black", Arial, sans-serif';
-    g.fillText('FIETS!', 128, 120, 150);
-    g.fillStyle = '#f7f7f2';
-    g.fillRect(84, 160, 88, 92);
-    g.strokeStyle = 'rgba(0,0,0,0.35)';
-    g.lineWidth = 3;
-    g.strokeRect(84, 160, 88, 92);
-    g.fillStyle = '#111111';
-    g.font = '900 60px "Arial Black", Arial, sans-serif';
-    g.fillText(String(number), 128, 208, 74);
-    g.fillStyle = 'rgba(0,0,0,0.14)';
-    g.fillRect(58, 282, 140, 56);
-    g.strokeStyle = 'rgba(0,0,0,0.35)';
+    g.fillStyle = dark;
+    text('FIETS!', 768, 0.37, 62, 210);
+    text('TEAM TERRY', 768, 0.325, 24, 190, '700');
+    // rug: logo over de schouders en verticaal sponsorlogo op de zijpanelen
+    text('FIETS!', 256, 0.4, 70, 260);
+    text('TEAM TERRY', 256, 0.345, 26, 220, '700');
+    // drie rugzakken: bovenrand met elastiek, stiksels ertussen
+    const py = rjY(0.128);
+    g.fillStyle = 'rgba(0,0,0,0.1)';
+    g.fillRect(112, py, 288, RJ - py);
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.fillRect(112, py, 288, 7);
+    g.strokeStyle = 'rgba(0,0,0,0.32)';
     g.lineWidth = 2.5;
-    g.strokeRect(58, 282, 140, 56);
     g.beginPath();
-    g.moveTo(105, 282); g.lineTo(105, 338);
-    g.moveTo(151, 282); g.lineTo(151, 338);
+    for (const x of [112, 208, 304, 400]) {
+      g.moveTo(x, py);
+      g.lineTo(x, RJ);
+    }
     g.stroke();
   });
   t.flipY = false;
@@ -198,6 +215,142 @@ export function sleeveTexture(kind) {
     }
   });
   t.flipY = false;
+  return t;
+}
+
+// Rugnummer: papier met het nummer, op de vier hoeken vastgespeld.
+export function raceNumberTexture(number = 1) {
+  const t = makeTex(`rnumber:${number}`, 256, 176, (g) => {
+    g.fillStyle = '#f6f5ef';
+    g.fillRect(0, 0, 256, 176);
+    // lichte kreukels
+    for (let i = 0; i < 5; i++) {
+      const x = 30 + i * 47;
+      const gr = g.createLinearGradient(x - 14, 0, x + 14, 0);
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(0.5, 'rgba(0,0,0,0.06)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(x - 14, 0, 28, 176);
+    }
+    g.fillStyle = '#d81e1e';
+    g.fillRect(0, 0, 256, 30);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#ffffff';
+    g.font = 'italic 900 20px "Arial Black", Arial, sans-serif';
+    g.fillText('RONDE VAN TERRY', 128, 16, 220);
+    g.fillStyle = '#101114';
+    g.font = '900 120px "Arial Black", Arial, sans-serif';
+    g.fillText(String(number), 128, 108, 200);
+    // veiligheidsspelden
+    for (const [x, y] of [[14, 14], [242, 14], [14, 162], [242, 162]]) {
+      g.strokeStyle = '#8d9096';
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(x - 7, y);
+      g.lineTo(x + 7, y);
+      g.stroke();
+      g.fillStyle = '#c9ccd2';
+      g.beginPath();
+      g.arc(x + 7, y, 2.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+  t.flipY = false;
+  return t;
+}
+
+// Broekspijp (u rond de dij: 0.25 = rechts, 0.75 = links van de renner, v van
+// heup naar zoom): zwart lycra met paneelnaden en het teamlogo op de zijkant.
+export function bibTexture() {
+  const t = makeTex('rbib', 512, 512, (g) => {
+    g.fillStyle = '#16171c';
+    g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = 'rgba(255,255,255,0.09)';
+    g.lineWidth = 2;
+    for (const x of [58, 198, 314, 454]) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, 512);
+      g.stroke();
+    }
+    g.fillStyle = '#f2f2f2';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = 'italic 900 50px "Arial Black", Arial, sans-serif';
+    // leesrichting van heup naar knie op het rechterbeen (u = 0.25) en van
+    // knie naar heup op het linker: op het vooruit wijzende dijbeen staat
+    // de tekst dan aan beide kanten rechtop.
+    for (const [x, rot] of [[128, 1], [384, -1]]) {
+      g.save();
+      g.translate(x, 290);
+      g.rotate(rot * Math.PI / 2);
+      g.scale(1.65, 1);
+      g.fillText('FIETS!', 0, 0, 150);
+      g.restore();
+    }
+  });
+  t.flipY = false;
+  return t;
+}
+
+// Hoge koerssok (u rond de kuit, v van boord naar enkel): fijne ribbels,
+// twee accentstreepjes onder de boord.
+export function riderSockTexture(accentHex) {
+  const acc = css(accentHex);
+  const t = makeTex(`rsock:${acc}`, 256, 256, (g) => {
+    g.fillStyle = '#f3f3f1';
+    g.fillRect(0, 0, 256, 256);
+    g.fillStyle = 'rgba(0,0,0,0.085)';
+    for (let x = 0; x < 256; x += 4) g.fillRect(x, 0, 1.5, 256);
+    g.fillStyle = acc;
+    g.fillRect(0, 44, 256, 7);
+    g.fillRect(0, 57, 256, 4);
+    g.fillStyle = 'rgba(0,0,0,0.05)';
+    g.fillRect(0, 226, 256, 30);
+  });
+  t.flipY = false;
+  return t;
+}
+
+// Fijne breistructuur als tegelende normal map (lycra, sokken). repX/repY =
+// aantal herhalingen over de UV's van het materiaal.
+export function fabricNormalTexture(repX, repY) {
+  const key = `fabricN:${repX}:${repY}`;
+  let t = cache.get(key);
+  if (t) return t;
+  const n = 32;
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  const img = g.createImageData(n, n);
+  const hgt = (x, y) => {
+    // breisel: steken in kolommen van 4 px, per kolom een halve steek verschoven
+    const col = Math.floor(x / 4);
+    const u = ((x % 4) + 0.5) / 4, v = (((y + (col % 2) * 2) % 4) + 0.5) / 4;
+    return 0.5 * Math.sin(u * Math.PI) * (0.5 + 0.5 * Math.sin(v * Math.PI));
+  };
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dx = hgt((x + 1) % n, y) - hgt((x + n - 1) % n, y);
+      const dy = hgt(x, (y + 1) % n) - hgt(x, (y + n - 1) % n);
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * n + x) * 4;
+      img.data[i] = (-dx / l * 0.5 + 0.5) * 255;
+      img.data[i + 1] = (-dy / l * 0.5 + 0.5) * 255;
+      img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repX, repY);
+  t.anisotropy = 4;
+  t.userData.shared = true;
+  cache.set(key, t);
   return t;
 }
 
