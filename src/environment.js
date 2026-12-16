@@ -24,10 +24,11 @@ export function pickAmbiance(rng) {
   return AMBIANCES.find((a) => a.id === id) || pickWeighted(AMBIANCES, rng);
 }
 
-export class Environment {
-  constructor(renderer, scene, camera, rng, ambiance, terrain, stage) {
+// Lucht, zon met schaduw, nevel en nabewerking: alles behalve het parcours.
+// Gedeeld door Environment (de weg) en de veldrit (cx/cxWorld.js).
+export class Atmosphere {
+  constructor(renderer, scene, camera, ambiance) {
     this.scene = scene;
-    this.terrain = terrain;
     const amb = ambiance;
     // Fysische lucht: levert de achtergrond, de omgevingsbelichting (IBL) en
     // de mistkleur. Het hemisfeerlicht is nu alleen nog een zachte bijvulling.
@@ -55,21 +56,19 @@ export class Environment {
     // Zon ver weg in de richting van de lucht-zon: schaduwen kloppen met de
     // zonneschijf aan de hemel.
     this.sunOff = this.skyFx.sunDir.clone().multiplyScalar(160).toArray();
-
-    this.world = new World(scene, rng, amb, terrain, stage);
     // Lucht i.p.v. effen achtergrond; atmosferische nevel in de horizonkleur
     // (lineair, HDR — wordt samen met de lucht getonemapt).
     scene.background = null;
     scene.fog = new THREE.FogExp2(this.skyFx.horizon, amb.haze);
     farHaze.value = amb.haze * 0.09; // verre bergen: dunnere luchtperspectief-nevel
     this.post = new PostFX(renderer, scene, camera, this.skyFx.grade);
-    this.world.grass.setVisible(this.post.quality === 'hoog');
   }
 
-  // Zon-frustum gecentreerd op (x, h) en iets vóór z, meedeinend met de weg.
-  followSun(x, h, z) {
-    this.sun.target.position.set(x, h, z + 22);
-    this.sun.position.set(x + this.sunOff[0], h + this.sunOff[1], z + 22 + this.sunOff[2]);
+  // Zon-frustum gecentreerd rond (x, h, z): het punt waar de schaduwen scherp
+  // moeten zijn (iets vóór de renner).
+  centerSun(x, h, z) {
+    this.sun.target.position.set(x, h, z);
+    this.sun.position.set(x + this.sunOff[0], h + this.sunOff[1], z + this.sunOff[2]);
   }
 
   render(camera) {
@@ -79,10 +78,35 @@ export class Environment {
   }
 
   dispose() {
-    this.world.dispose(); // gepoolde obstakels staan buiten de scene
     this.sun.dispose(); // ruimt de shadow-rendertarget deterministisch op
     this.post.dispose();
     this.skyFx.envTex.dispose();
     disposeObject(this.scene);
+  }
+}
+
+export class Environment {
+  constructor(renderer, scene, camera, rng, ambiance, terrain, stage) {
+    this.scene = scene;
+    this.terrain = terrain;
+    this.atmo = new Atmosphere(renderer, scene, camera, ambiance);
+    this.sun = this.atmo.sun;
+    this.post = this.atmo.post;
+    this.world = new World(scene, rng, ambiance, terrain, stage);
+    this.world.grass.setVisible(this.post.quality === 'hoog');
+  }
+
+  // Zon-frustum gecentreerd op (x, h) en iets vóór z, meedeinend met de weg.
+  followSun(x, h, z) {
+    this.atmo.centerSun(x, h, z + 22);
+  }
+
+  render(camera) {
+    this.atmo.render(camera);
+  }
+
+  dispose() {
+    this.world.dispose(); // gepoolde obstakels staan buiten de scene
+    this.atmo.dispose();
   }
 }

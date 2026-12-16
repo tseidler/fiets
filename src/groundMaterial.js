@@ -7,7 +7,8 @@ import * as THREE from 'three';
 const loader = new THREE.TextureLoader();
 const cache = new Map();
 
-function tex(name, srgb, repeat = 1, ry = repeat) {
+// Gecachete grondtextuur (ook gebruikt door de veldrit, cx/cxWorld.js).
+export function tex(name, srgb, repeat = 1, ry = repeat) {
   const key = `${name}|${repeat}|${ry}`;
   if (cache.has(key)) return cache.get(key);
   const t = loader.load(import.meta.env.BASE_URL + 'textures/' + name);

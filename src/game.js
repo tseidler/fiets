@@ -12,6 +12,7 @@ import { PU_DEFS } from './powerups.js';
 import { DustFX } from './fx.js';
 import { Peloton, poseRider, ROLL_SPEED } from './peloton.js';
 import { sfx } from './audio.js';
+import { FirstPersonCam, FP_FOV } from './fpCam.js';
 
 const GRAVITY = 22;
 const PEDAL_STROKE = 0.28; // s per halve crankomwenteling bij referentiesnelheid
@@ -33,22 +34,7 @@ const KEYMAP = {
   KeyA: 'left', KeyJ: 'left', KeyD: 'right', KeyL: 'right',
 };
 const CAM_NAMES = ['Camera: SCHOUDER', 'Camera: ACHTER', 'Camera: IK'];
-// Ik-camera (camMode 2). In koershouding hangen de ogen bijna recht boven de
-// handen, dus vanuit het echte oog vallen stuur en voorwiel uit beeld. Daarom
-// zit de camera FP_BACK achter en FP_UP boven het oog (rig-assen) en zijn romp
-// en hoofd voor de camera onzichtbaar (eigen laag; de zon ziet die laag wel,
-// dus de schaduw op de weg blijft heel). Armen, handen, stuur en voorwiel staan
-// onderin beeld, de weg vooruit erboven (bovenarmen zitten vlak onder de
-// camera en zijn ook weg). Kleiner near-vlak: de onderarmen zijn dichtbij.
-const HIDE_LAYER = 1;
-const FP_BACK = 0.5, FP_UP = 0.25; // m t.o.v. het oog
-const FP_TILT = 0.45; // rad blik omlaag
-const FP_FOV = 78;
-const FP_NEAR = 0.05, NEAR = 0.3;
-// Vloeiend: de blik draait naar de rijhouding toe (1/s), de positie volgt de
-// renner gedempt (offset t.o.v. de rig, dus vooruit loopt hij niet achter) en
-// het hoofd houdt de horizon half recht (FP_ROLL van het leunen).
-const FP_ROT_RATE = 7, FP_POS_RATE = 14, FP_POS_RATE_CRASH = 4, FP_ROLL = 0.5;
+// Ik-camera (camMode 2): zie fpCam.js.
 // Power-ups (zie powerups.js). BOOST: 5 s lang BOOST_W extra vermogen zonder
 // dat het stamina kost. FEATHER: 1.5×
 // spronghoogte (hoogte ~ vy², dus vy × √1.5) gedurende 10 s, met vy-cap zodat
@@ -93,7 +79,6 @@ export class Race {
     // Lucht, zon, nevel, parcours en nabewerking (environment.js).
     this.env = new Environment(renderer, this.scene, this.camera, rng, this.ambiance, this.terrain, this.stage);
     this.world = this.env.world;
-    this.env.sun.shadow.camera.layers.enable(HIDE_LAYER);
     this.post = this.env.post;
     this.dust = new DustFX(this.scene);
     this.world.grass.setVisible(this.post.quality === 'hoog');
@@ -102,10 +87,8 @@ export class Race {
     // (leunen in de bocht) — elk in het frame van de vorige.
     this.rig.rotation.order = 'YXZ';
     this.scene.add(this.rig);
-    // Eigen romp en hoofd op HIDE_LAYER: de ik-camera laat die laag weg, de
-    // andere camera's en de zonneschaduw tonen ze gewoon.
-    for (const part of this.rig.userData.fpHide ?? []) part.traverse((o) => o.layers.set(HIDE_LAYER));
-    this.camera.layers.enable(HIDE_LAYER);
+    // Ik-camera (V, derde stand); verbergt romp en hoofd alleen voor de camera.
+    this.fpCam = new FirstPersonCam(this.camera, this.rig, this.env.sun);
     // Computer-renners op de startlijn rond de speler (eigen RNG-stream 4).
     this.peloton = new Peloton(this.scene, this.terrain, this.world, rng.fork(4), this.stage, char, this.startZ);
     this.draft = 1;
@@ -162,12 +145,6 @@ export class Race {
     // Gehoiste vectors: geen per-frame allocaties in de hot loop.
     this._camTarget = new THREE.Vector3();
     this._look = new THREE.Vector3();
-    this._eye = new THREE.Vector3();
-    this._fpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-    this._fpQ = new THREE.Quaternion();
-    this._fpOff = new THREE.Vector3(); // gedempte camera-offset t.o.v. de rig
-    this._fpSnap = true;
-    this._vibT = 0;
 
     this.hud = {
       root: el('hud'), speed: el('speed-num'), dist: el('hud-dist'),
@@ -591,9 +568,13 @@ export class Race {
     const airLift = this.y - hHere;
     let lerpRate;
     const fp = this.camMode === 2;
-    if (fp !== this._fpOn) this.setFirstPerson(fp);
+    if (fp !== this.fpCam.on) {
+      this.fpCam.setActive(fp);
+      // Terug naar een volgcamera: die begint waar de ik-camera was en glijdt terug.
+      if (!fp) this.camPos.copy(this.camera.position);
+    }
     if (fp) {
-      this.updateFirstPersonCam(dt);
+      this.fpCam.update(dt, this, this.onPave);
     } else if (this.camMode === 1) {
       // Vlak achter en iets boven de renner; schuift grotendeels mee opzij.
       const zc = this.z - 3.4, zl = this.z + 6;
@@ -652,74 +633,6 @@ export class Race {
     if (fx !== this._fxStr) {
       this._fxStr = fx;
       this.hud.itemFx.textContent = fx;
-    }
-  }
-
-  // Ik-camera aan/uit: romp en hoofd weg uit beeld en een kleiner near-vlak. Bij
-  // terugschakelen begint de volgcamera waar de ik-camera was (glijdt terug).
-  setFirstPerson(on) {
-    this._fpOn = on;
-    this._fpSnap = true; // eerste frame: meteen op zijn plek, niet aanglijden
-    if (on) this.camera.layers.disable(HIDE_LAYER);
-    else {
-      this.camera.layers.enable(HIDE_LAYER);
-      this.camPos.copy(this.camera.position);
-    }
-    this.camera.near = on ? FP_NEAR : NEAR;
-  }
-
-  // Camera bij de ogen van de renner (zie FP_BACK). Richting = de rijhouding van de rig
-  // (yaw door de bocht en het sturen, pitch met de helling, leunen in de
-  // bocht) plus FP_TILT omlaag, vloeiend benaderd (FP_*_RATE). Op de kasseien
-  // trilt het beeld, en tijdens een val tuimelt de blik mee maar gedempt (de
-  // rig maakt hele salto's).
-  updateFirstPersonCam(dt) {
-    const rig = this.rig;
-    const e = this._fpEuler;
-    if (this.crashed) {
-      const k = Math.min(1, this.crashT / 0.5);
-      e.set(FP_TILT + 0.6 * k + Math.sin(this.crashT * 9) * 0.25, rig.rotation.y, rig.rotation.z * 1.5);
-      // Ogen zakken naar het asfalt.
-      this._eye.set(rig.position.x, rig.position.y + 1.45 - 1.1 * k, rig.position.z);
-    } else {
-      rig.updateMatrixWorld(true);
-      const [ex, ey, ez] = rig.userData.eye;
-      this._eye.set(ex, ey, ez);
-      rig.userData.head.localToWorld(this._eye);
-      // Oog → rig-ruimte, daar achteruit/omhoog, terug naar de wereld.
-      rig.worldToLocal(this._eye);
-      this._eye.y += FP_UP;
-      this._eye.z -= FP_BACK;
-      rig.localToWorld(this._eye);
-      e.set(rig.rotation.x + FP_TILT, rig.rotation.y, rig.rotation.z * FP_ROLL);
-    }
-    // In rig-termen (kijkt naar +z, +x-rotatie = omlaag). Een camera kijkt
-    // naar -z: q·Ry(π) = Ry(yaw+π)·Rx(−pitch)·Rz(−roll).
-    e.y += Math.PI;
-    e.x = -e.x;
-    e.z = -e.z;
-    this._fpQ.setFromEuler(e);
-    this._eye.sub(rig.position);
-    if (this._fpSnap) {
-      this._fpSnap = false;
-      this.camera.quaternion.copy(this._fpQ);
-      this._fpOff.copy(this._eye);
-    } else {
-      this.camera.quaternion.slerp(this._fpQ, 1 - Math.exp(-dt * FP_ROT_RATE));
-      // Tijdens een val en de eerste 0.6 s erna (invuln start op 2) trager:
-      // zakken naar het asfalt en weer opstaan zonder ruk.
-      const rate = this.crashed || this.invuln > 1.4 ? FP_POS_RATE_CRASH : FP_POS_RATE;
-      this._fpOff.lerp(this._eye, 1 - Math.exp(-dt * rate));
-    }
-    this.camera.position.copy(rig.position).add(this._fpOff);
-    // Trillen (kasseien, landing, val): vloeiende ruis uit een paar sinussen
-    // in plaats van elk frame een willekeurige ruk.
-    let amp = this.shake * 0.05;
-    if (this.onPave && this.grounded) amp += 0.004 + this.speed * 0.0005;
-    if (amp > 0) {
-      const t = (this._vibT += dt);
-      this.camera.position.x += amp * (Math.sin(t * 71) * 0.6 + Math.sin(t * 113 + 1.7) * 0.4);
-      this.camera.position.y += amp * (Math.sin(t * 89 + 0.4) * 0.6 + Math.sin(t * 137 + 2.9) * 0.4);
     }
   }
 

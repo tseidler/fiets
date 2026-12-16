@@ -137,6 +137,7 @@
     #hud-stamina.exhausted .meter { animation: blinkred 0.5s steps(2) infinite; }
     @keyframes blinkred { 50% { border-color: #ff3b4e; } }
     #hud-draft { font-size: 15px; color: #9fe0ff; margin-top: -2px; }
+    #hud-corner { font-size: 16px; font-weight: 800; color: #ff7a4d; margin-top: 2px; letter-spacing: 0.5px; }
     /* Klassement van het peloton, rechtsboven onder de hartjes. */
     #hud-standings {
       margin-top: 10px; display: inline-block; text-align: left;
@@ -224,6 +225,7 @@
     .stage-type.vlak { color: #6ee76e; }
     .stage-type.heuvel { color: #ffd600; }
     .stage-type.berg { color: #ff8fa3; }
+    .stage-type.cx { color: #ffb070; }
     #go-stats { background: rgba(20,24,36,0.9); border: 3px solid #39404f; border-radius: 14px; padding: 22px 30px; min-width: 340px; }
     .go-row { display: flex; justify-content: space-between; gap: 40px; font-size: 19px; padding: 6px 0; }
     .go-row span { color: #9aa4b8; font-weight: 600; }
@@ -278,6 +280,7 @@
           <div class="meter"><i id="stamina-fill"></i></div>
         </div>
         <div id="hud-draft" class="hidden">💨 UIT DE WIND</div>
+        <div id="hud-corner" class="hidden"></div>
       </div>
       <div id="hud-dist">0 m</div>
       <div id="hud-right">

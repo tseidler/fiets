@@ -8,11 +8,14 @@ import { preloadRiderModel } from './rider.js';
 import { preloadEnvModels } from './envModels.js';
 import { Showroom } from './menus.js';
 import { Race } from './game.js';
+import { CxRace, CX_TRACK_DATA, fmtLap } from './cx/cxRace.js';
 import { TitleScene } from './titleScene.js';
 import { sfx } from './audio.js';
 
-// Parcours-opties: index 0 = oneindig gegenereerd, daarna de vaste etappes.
-const STAGE_OPTIONS = [null, ...STAGES];
+// Parcours-opties: index 0 = oneindig gegenereerd, daarna de vaste etappes en
+// als laatste de veldrit (cx/).
+const CX_OPTION = { cx: true, name: 'Zonhoven', sub: 'Veldrit · De Kuil' };
+const STAGE_OPTIONS = [null, ...STAGES, CX_OPTION];
 const TYPE_LABELS = { vlak: 'VLAK', heuvel: 'HEUVELS', berg: 'BERGRIT' };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -57,6 +60,29 @@ function colorSwatch(color, type) {
   return `<div class="swatch" style="background:${hex}"><span class="type-badge ${type}">${type === 'race' ? 'RACE' : 'MTB'}</span></div>`;
 }
 
+// Bovenaanzicht van de veldritronde voor het kaartje.
+function drawLapOutline(canvas, pts) {
+  const g = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of pts) {
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  const k = Math.min((W - 8) / (x1 - x0), (H - 8) / (y1 - y0));
+  const ox = (W - (x1 - x0) * k) / 2, oy = (H - (y1 - y0) * k) / 2;
+  g.clearRect(0, 0, W, H);
+  g.beginPath();
+  pts.forEach((p, i) => {
+    const X = ox + (p.x - x0) * k, Y = H - oy - (p.y - y0) * k;
+    if (i) g.lineTo(X, Y); else g.moveTo(X, Y);
+  });
+  g.closePath();
+  g.strokeStyle = '#ffd600';
+  g.lineWidth = 2;
+  g.stroke();
+}
+
 function currentList() {
   return state === 'char' ? CHARACTERS : state === 'bike' ? BIKES : STAGE_OPTIONS;
 }
@@ -86,6 +112,13 @@ function renderCards() {
         `<p class="stage-meta">${item.mass} kg · basis ${item.ftp} W · sprint ${item.sprint} W</p>${statBars(item.stats)}`;
     } else if (state === 'bike') {
       card.innerHTML = `${colorSwatch(item.color, item.type)}<h3>${item.name}</h3><div class="card-title">${BIKE_MODELS[item.model] ?? ''} · ${item.mass} kg</div>${statBars(item.stats)}`;
+    } else if (item?.cx) {
+      // Veldrit: de ronde als bovenaanzicht (noord boven).
+      card.innerHTML =
+        `<div class="stage-profile"><canvas width="196" height="60"></canvas></div>` +
+        `<h3>${item.name}</h3><div class="card-title">${item.sub}</div>` +
+        `<p class="stage-meta">${(CX_TRACK_DATA.lap_m / 1000).toFixed(2)} km per ronde · zandkuil · brug · <b class="stage-type cx">VELDRIT</b></p>`;
+      drawLapOutline(card.querySelector('canvas'), CX_TRACK_DATA.points);
     } else if (item === null) {
       // Willekeurig gegenereerd parcours (dobbelsteen).
       card.innerHTML = `<div class="stage-profile dice">🎲</div><h3>Willekeurig</h3><div class="card-title">Oneindig parcours</div><p class="stage-meta">Elke rit een uniek parcours — hoe ver kom jij?</p>`;
@@ -162,7 +195,8 @@ function startRace() {
   setScreen(null);
   state = 'race';
   disposeTitleScene(); // GPU-geheugen vrij; terug op het titelscherm komt er een nieuw landschap
-  race = new Race(renderer, CHARACTERS[charIdx], BIKES[bikeIdx], STAGE_OPTIONS[stageIdx], {
+  const opt = STAGE_OPTIONS[stageIdx];
+  const callbacks = {
     onQuit() {
       race.dispose();
       race = null;
@@ -170,6 +204,7 @@ function startRace() {
     },
     onGameOver(stats) {
       state = 'over';
+      if (stats.cx) { showCxResult(stats); return; }
       const title = el('go-title');
       title.textContent = stats.won ? 'ETAPPE GEWONNEN !' : stats.finished ? `${stats.place}e PLAATS` : 'CHUTE FINALE !';
       title.classList.toggle('win', !!stats.finished);
@@ -185,8 +220,29 @@ function startRace() {
         `<div class="go-row"><span>Parcours</span><b>#${stats.seed.toString(36)}</b></div>`;
       setScreen('screen-gameover');
     },
-  });
+  };
+  race = opt?.cx
+    ? new CxRace(renderer, CHARACTERS[charIdx], BIKES[bikeIdx], callbacks)
+    : new Race(renderer, CHARACTERS[charIdx], BIKES[bikeIdx], opt, callbacks);
   if (DEBUG) window.__race = race;
+}
+
+// Uitslag van de veldrit: totaaltijd, rondetijden en records.
+function showCxResult(st) {
+  const title = el('go-title');
+  title.textContent = 'BINNEN IN ZONHOVEN !';
+  title.classList.add('win');
+  const laps = st.lapTimes.map((t, i) => `<div class="go-row"><span>Ronde ${i + 1}</span><b>${fmtLap(t)}${t === st.bestLap ? ' ⭐' : ''}</b></div>`).join('');
+  el('go-stats').innerHTML =
+    `<div class="go-row"><span>Tijd (${st.laps} ${st.laps === 1 ? 'ronde' : 'ronden'})</span><b>${fmtLap(st.time)}${st.newBest ? ' — NIEUW RECORD! 🏆' : ''}</b></div>` +
+    laps +
+    `<div class="go-row"><span>Beste ronde ooit</span><b>${fmtLap(st.bestLap)}</b></div>` +
+    `<div class="go-row"><span>Record totaal</span><b>${fmtLap(st.bestTime)}</b></div>` +
+    `<div class="go-row"><span>Voet aan de grond</span><b>${st.footDowns}×</b></div>` +
+    `<div class="go-row"><span>Valpartijen</span><b>${st.crashes}</b></div>` +
+    `<div class="go-row"><span>Topsnelheid</span><b>${Math.round(st.maxSpeed)} km/u</b></div>` +
+    `<div class="go-row"><span>Gem. vermogen</span><b>${Math.round(st.avgPower)} W</b></div>`;
+  setScreen('screen-gameover');
 }
 
 // Debug: ?debug zet de lopende race op window.__race (console/tests).
