@@ -45,6 +45,10 @@ const FP_BACK = 0.5, FP_UP = 0.25; // m t.o.v. het oog
 const FP_TILT = 0.45; // rad blik omlaag
 const FP_FOV = 78;
 const FP_NEAR = 0.05, NEAR = 0.3;
+// Vloeiend: de blik draait naar de rijhouding toe (1/s), de positie volgt de
+// renner gedempt (offset t.o.v. de rig, dus vooruit loopt hij niet achter) en
+// het hoofd houdt de horizon half recht (FP_ROLL van het leunen).
+const FP_ROT_RATE = 7, FP_POS_RATE = 14, FP_POS_RATE_CRASH = 4, FP_ROLL = 0.5;
 // Power-ups (zie powerups.js). BOOST: 5 s lang BOOST_W extra vermogen zonder
 // dat het stamina kost. FEATHER: 1.5×
 // spronghoogte (hoogte ~ vy², dus vy × √1.5) gedurende 10 s, met vy-cap zodat
@@ -160,6 +164,10 @@ export class Race {
     this._look = new THREE.Vector3();
     this._eye = new THREE.Vector3();
     this._fpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._fpQ = new THREE.Quaternion();
+    this._fpOff = new THREE.Vector3(); // gedempte camera-offset t.o.v. de rig
+    this._fpSnap = true;
+    this._vibT = 0;
 
     this.hud = {
       root: el('hud'), speed: el('speed-num'), dist: el('hud-dist'),
@@ -651,6 +659,7 @@ export class Race {
   // terugschakelen begint de volgcamera waar de ik-camera was (glijdt terug).
   setFirstPerson(on) {
     this._fpOn = on;
+    this._fpSnap = true; // eerste frame: meteen op zijn plek, niet aanglijden
     if (on) this.camera.layers.disable(HIDE_LAYER);
     else {
       this.camera.layers.enable(HIDE_LAYER);
@@ -661,8 +670,9 @@ export class Race {
 
   // Camera bij de ogen van de renner (zie FP_BACK). Richting = de rijhouding van de rig
   // (yaw door de bocht en het sturen, pitch met de helling, leunen in de
-  // bocht) plus FP_TILT omlaag. Op de kasseien trilt het beeld, en tijdens
-  // een val tuimelt de blik mee maar gedempt (de rig maakt hele salto's).
+  // bocht) plus FP_TILT omlaag, vloeiend benaderd (FP_*_RATE). Op de kasseien
+  // trilt het beeld, en tijdens een val tuimelt de blik mee maar gedempt (de
+  // rig maakt hele salto's).
   updateFirstPersonCam(dt) {
     const rig = this.rig;
     const e = this._fpEuler;
@@ -681,20 +691,35 @@ export class Race {
       this._eye.y += FP_UP;
       this._eye.z -= FP_BACK;
       rig.localToWorld(this._eye);
-      e.set(rig.rotation.x + FP_TILT, rig.rotation.y, rig.rotation.z);
+      e.set(rig.rotation.x + FP_TILT, rig.rotation.y, rig.rotation.z * FP_ROLL);
     }
     // In rig-termen (kijkt naar +z, +x-rotatie = omlaag). Een camera kijkt
     // naar -z: q·Ry(π) = Ry(yaw+π)·Rx(−pitch)·Rz(−roll).
     e.y += Math.PI;
     e.x = -e.x;
     e.z = -e.z;
-    this.camera.quaternion.setFromEuler(e);
-    this.camera.position.copy(this._eye);
-    let jit = this.shake * 0.12;
-    if (this.onPave && this.grounded) jit += 0.012 + this.speed * 0.0012;
-    if (jit > 0) {
-      this.camera.position.x += (Math.random() - 0.5) * jit;
-      this.camera.position.y += (Math.random() - 0.5) * jit;
+    this._fpQ.setFromEuler(e);
+    this._eye.sub(rig.position);
+    if (this._fpSnap) {
+      this._fpSnap = false;
+      this.camera.quaternion.copy(this._fpQ);
+      this._fpOff.copy(this._eye);
+    } else {
+      this.camera.quaternion.slerp(this._fpQ, 1 - Math.exp(-dt * FP_ROT_RATE));
+      // Tijdens een val en de eerste 0.6 s erna (invuln start op 2) trager:
+      // zakken naar het asfalt en weer opstaan zonder ruk.
+      const rate = this.crashed || this.invuln > 1.4 ? FP_POS_RATE_CRASH : FP_POS_RATE;
+      this._fpOff.lerp(this._eye, 1 - Math.exp(-dt * rate));
+    }
+    this.camera.position.copy(rig.position).add(this._fpOff);
+    // Trillen (kasseien, landing, val): vloeiende ruis uit een paar sinussen
+    // in plaats van elk frame een willekeurige ruk.
+    let amp = this.shake * 0.05;
+    if (this.onPave && this.grounded) amp += 0.004 + this.speed * 0.0005;
+    if (amp > 0) {
+      const t = (this._vibT += dt);
+      this.camera.position.x += amp * (Math.sin(t * 71) * 0.6 + Math.sin(t * 113 + 1.7) * 0.4);
+      this.camera.position.y += amp * (Math.sin(t * 89 + 0.4) * 0.6 + Math.sin(t * 137 + 2.9) * 0.4);
     }
   }
 
