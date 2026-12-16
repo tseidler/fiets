@@ -21,6 +21,9 @@ export const ROLL_SPEED = 9;
 // Rijhouding van een rig: yaw door de bocht + stuurrichting, pitch met de
 // helling (in de lucht met de verticale snelheid) en leunen in de bocht.
 // r: {z, vx, speed, grounded, vy}. Gedeeld met de speler (game.js).
+// Zet ook r.steerA: de stuurhoek voor animate() (+ = links). Uit het sturen
+// (vx/v) en een beetje uit de bocht van de weg; zichtbaar aangezet, want de
+// echte hoek op snelheid is maar een paar graden.
 export function poseRider(rig, terrain, r, dt) {
   rig.rotation.y = Math.atan(terrain.curveSlopeAt(r.z) + r.vx / Math.max(r.speed, 3));
   const pitch = r.grounded ? -Math.atan(terrain.slopeAt(r.z)) : -r.vy * 0.035;
@@ -30,6 +33,8 @@ export function poseRider(rig, terrain, r, dt) {
   const kappa = (terrain.curveSlopeAt(r.z + 3) - terrain.curveSlopeAt(r.z - 3)) / 6;
   const lean = Math.max(-0.32, Math.min(0.32, -Math.atan((r.speed * r.speed * kappa) / 9.8) - r.vx * 0.05));
   rig.rotation.z += (lean - rig.rotation.z) * Math.min(1, dt * 6);
+  const steer = Math.max(-0.3, Math.min(0.3, 0.6 * r.vx / Math.max(r.speed, 3) + 3 * kappa));
+  r.steerA = (r.steerA ?? 0) + (steer - (r.steerA ?? 0)) * Math.min(1, dt * 12);
 }
 
 class Bot {
@@ -239,16 +244,16 @@ export class Peloton {
     } else {
       poseRider(b.rig, t, b, dt);
     }
-    b.rig.userData.animate(dt, { phase: b.pedalPhase, speed: b.speed });
+    b.rig.userData.animate(dt, { phase: b.pedalPhase, speed: b.speed, steer: b.steerA ?? 0 });
   }
 
   // Renners die vlak bij de camera rijden verbergen: anders vult een helm
   // van de achterste rij het hele beeld.
-  hideNearCamera(cam) {
+  hideNearCamera(cam, radius = 2.2) {
     for (const b of this.bots) {
       const p = b.rig.position;
       const dx = p.x - cam.x, dy = p.y + 1.1 - cam.y, dz = p.z - cam.z;
-      b.rig.visible = dx * dx + dy * dy + dz * dz > 2.2 * 2.2;
+      b.rig.visible = dx * dx + dy * dy + dz * dz > radius * radius;
     }
   }
 

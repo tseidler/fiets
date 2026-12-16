@@ -21,7 +21,12 @@ Objecten per model (namen zijn contract met bikeModels.js):
           in de kleur van de gekozen variant getint, FrameShade_* donkerder.
           Custom props 'hands' / 'elbows' (glTF-coördinaten) = handanker voor de
           renner.
-  Parts   alles wat stilstaat: stuur, zadel, ketting, derailleurs, remmen...
+  Fork    voorvork (racefietsen), apart van het kader: draait mee met sturen.
+          Zelfde Frame_*-materialen (in het spel getint).
+  Front   stuurpen, stuur, voorrem (MTB: ook de veervork): draait mee met sturen.
+          De stuuras staat als custom prop 'steer' op Frame: [punt, richting]
+          in glTF-coördinaten (zie run()).
+  Parts   alles wat stilstaat: zadel, ketting, derailleurs, achterrem...
   WheelF / WheelB   draaien om hun as (achterwiel incl. cassette)
   Crank   trapas, cranks en kettingbladen; PedalL (links, onder) / PedalR
 """
@@ -285,6 +290,9 @@ def teeth_r(teeth, k=1.0):
 
 # ------------------------------------------------------------------ geometrie
 
+_STEER = {}
+
+
 class Steer:
     """Stuuras: d = richting (omhoog/achteruit), n = loodrecht naar voren,
     P0 = punt op de as ter hoogte van de vooras (offset/rake achter de as)."""
@@ -295,6 +303,7 @@ class Steer:
         self.n = (math.sin(a), math.cos(a))
         self.FA = FA
         self.P0 = (FA[0] - offset * self.n[0], FA[1] - offset * self.n[1])
+        _STEER['ax'] = self  # stuuras van de fiets die nu gebouwd wordt (export in run())
 
     def __call__(self, t):
         return (self.P0[0] + self.d[0] * t, self.P0[1] + self.d[1] * t)
@@ -796,10 +805,14 @@ def build_cinelli(coll, mats):
                    (sx * 0.02, *sl(0.488))], [0.012, 0.013, 0.016], [0.014, 0.016, 0.02], FRAME, segs=12, per=5)
         beam(fr, (sx * 0.064, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.064, RA[0] + 0.03, RA[1] + 0.016),
              0.008, 0.03, FRAME, ex=3)
-        sweep(fr, [(sx * 0.044, *ax(0.385)), (sx * 0.047, *ax(0.25)), (sx * 0.05, *ax(0.13)),
+    fk = MB('Fork')
+    fk.mi(FRAME)
+    fk.mi(ACC)
+    for sx in (-1, 1):
+        sweep(fk, [(sx * 0.044, *ax(0.385)), (sx * 0.047, *ax(0.25)), (sx * 0.05, *ax(0.13)),
                    (sx * 0.052, FA[0] - 0.032, FA[1] + 0.03), (sx * 0.052, FA[0], FA[1] - 0.004)],
               [0.026, 0.022, 0.018, 0.014, 0.012], [0.036, 0.03, 0.024, 0.02, 0.018], FRAME, segs=14, per=5)
-    sweep(fr, [(-0.048, *ax(0.39)), (0.048, *ax(0.39))], 0.028, 0.044, FRAME, segs=16, ex=2.4, per=1)
+    sweep(fk, [(-0.048, *ax(0.39)), (0.048, *ax(0.39))], 0.028, 0.044, FRAME, segs=16, ex=2.4, per=1)
 
     def paint(x, s, h):
         t, dist = seg_param((s, h), BB, DT1)
@@ -812,6 +825,7 @@ def build_cinelli(coll, mats):
         return None
 
     frame = finish_frame(fr, coll, paint=paint)
+    finish_frame(fk, coll, faces=3500, paint=paint)
     text_decal(frame, coll, 'FIETS!', BB, DT1, 0.56, 0.036, 0.026, DEC)
 
     parts = MB('Parts')
@@ -819,17 +833,19 @@ def build_cinelli(coll, mats):
     sweep(parts, [(0, *sl(0.525)), (0, *sl(0.55))], 0.042, 0.044, mats['matte'], segs=16, per=1)
     sp = sl(0.655)
     saddle(parts, sp[0] + 0.02, sp[1] + 0.045, mats['saddle'], mats['alu'])
-    clamp = stem(parts, ax, 0.56, 0.605, 0.11, 11, mats['carbon'], mats['carbon'])
-    hands = drop_bar(parts, clamp[0], clamp[1], mats, tape=M('Tape_cinelli', 0x1b2a4a, 0.85))
+    front = MB('Front')
+    clamp = stem(front, ax, 0.56, 0.605, 0.11, 11, mats['carbon'], mats['carbon'])
+    hands = drop_bar(front, clamp[0], clamp[1], mats, tape=M('Tape_cinelli', 0x1b2a4a, 0.85))
     o, rmax = road_common(coll, mats, RA, FA, BB, ax, FRAME, (0.032, 0.032, {'wall': mats['tan']}),
                           [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30], [(50, 0.048), (34, 0.04)], 24,
                           (0.08, 0.07))
     road_drivetrain(parts, mats, RA, BB, rmax, o['cassette'], o['cog_x0'], sl)
-    caliper(parts, FA, 0.08, 128, mats['matte'])
+    caliper(front, FA, 0.08, 128, mats['matte'])
     caliper(parts, RA, 0.07, 32, mats['matte'])
     bottle_cage(parts, BB, DT1, 0.42, 0.054, mats['carbon'], M('Bottle_cinelli', 0xf2f2f2, 0.35))
     bottle_cage(parts, BB, sl(0.545), 0.5, 0.036, mats['carbon'], M('Bottle_cinelli2', 0x2d6ed8, 0.35))
     parts.to_object(coll)
+    front.to_object(coll)
     return frame, hands, None
 
 
@@ -859,33 +875,40 @@ def build_giant(coll, mats):
               ex=2.6, per=5)
         beam(fr, (sx * 0.064, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.064, RA[0] + 0.03, RA[1] + 0.016),
              0.008, 0.03, FRAME, ex=3)
-        sweep(fr, [(sx * 0.046, *ax(0.38)), (sx * 0.049, *ax(0.22)), (sx * 0.052, FA[0] - 0.03, FA[1] + 0.05),
+    fk = MB('Fork')
+    fk.mi(FRAME)
+    for sx in (-1, 1):
+        sweep(fk, [(sx * 0.046, *ax(0.38)), (sx * 0.049, *ax(0.22)), (sx * 0.052, FA[0] - 0.03, FA[1] + 0.05),
                    (sx * 0.053, FA[0], FA[1] - 0.004)],
               [0.022, 0.018, 0.015, 0.012], [0.05, 0.04, 0.03, 0.02], FRAME, segs=14, ex=2.8, per=5)
-    sweep(fr, [(-0.054, *ax(0.385)), (0.054, *ax(0.385))], 0.04, 0.07, FRAME, segs=16, ex=3, per=1)
+    sweep(fk, [(-0.054, *ax(0.385)), (0.054, *ax(0.385))], 0.04, 0.07, FRAME, segs=16, ex=3, per=1)
     frame = finish_frame(fr, coll)
+    fork = finish_frame(fk, coll, faces=3500)
     text_decal(frame, coll, 'FIETS!', BB, DT1, 0.53, 0.05, 0.022, DEC)
     # kleurverloop: achter/boven bijna zwart, voor/onder vol (zoals de foto)
-    vertex_gradient(frame, lambda x, s, h: 0.07 + 0.93 * smoothstep(-0.36, 0.12, s - 0.75 * (h - 0.45)))
+    for o in (frame, fork):
+        vertex_gradient(o, lambda x, s, h: 0.07 + 0.93 * smoothstep(-0.36, 0.12, s - 0.75 * (h - 0.45)))
 
     parts = MB('Parts')
     seatpost(parts, sl, 0.40, 0.655, 0.022, 0.04, mats['carbon'], ex=2.6)
     sp = sl(0.655)
     saddle(parts, sp[0] + 0.02, sp[1] + 0.045, mats['saddle'], mats['carbon'], W=0.145, nose=0.04)
     # geïntegreerd stuur: aero-spacer + stuurpen + vleugelvormige bovenkant
-    sweep(parts, [(0, *ax(0.555)), (0, *ax(0.6))], 0.04, 0.07, mats['carbon'], segs=16, ex=3, per=1)
+    front = MB('Front')
+    sweep(front, [(0, *ax(0.555)), (0, *ax(0.6))], 0.04, 0.07, mats['carbon'], segs=16, ex=3, per=1)
     base = ax(0.585)
     clamp = (base[0] + 0.11 * math.cos(math.radians(8)), base[1] + 0.11 * math.sin(math.radians(8)))
-    beam(parts, (0, *base), (0, *clamp), 0.036, 0.034, mats['carbon'], ex=3)
-    hands = drop_bar(parts, clamp[0], clamp[1], mats, aero=True)
+    beam(front, (0, *base), (0, *clamp), 0.036, 0.034, mats['carbon'], ex=3)
+    hands = drop_bar(front, clamp[0], clamp[1], mats, aero=True)
     o, rmax = road_common(coll, mats, RA, FA, BB, ax, FRAME, (0.05, 0.055, {'spoke_w': (0.0014, 0.0036)}),
                           [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30], [(52, 0.048), (36, 0.04)], 24,
                           (0.08, 0.07))
     road_drivetrain(parts, mats, RA, BB, rmax, o['cassette'], o['cog_x0'], sl)
-    caliper(parts, FA, 0.08, 128, mats['matte'])
+    caliper(front, FA, 0.08, 128, mats['matte'])
     caliper(parts, RA, 0.07, 32, mats['matte'])
     bottle_cage(parts, BB, DT1, 0.42, 0.07, mats['carbon'], M('Bottle_giant', 0x1d1e22, 0.4))
     parts.to_object(coll)
+    front.to_object(coll)
     return frame, hands, None
 
 
@@ -914,11 +937,15 @@ def build_tt(coll, mats):
               ex=3, per=5)
         beam(fr, (sx * 0.066, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.066, RA[0] + 0.03, RA[1] + 0.016),
              0.008, 0.03, FRAME, ex=3)
-        sweep(fr, [(sx * 0.05, *ax(0.37)), (sx * 0.053, *ax(0.2)), (sx * 0.055, FA[0] - 0.02, FA[1] + 0.05),
+    fk = MB('Fork')
+    fk.mi(FRAME)
+    for sx in (-1, 1):
+        sweep(fk, [(sx * 0.05, *ax(0.37)), (sx * 0.053, *ax(0.2)), (sx * 0.055, FA[0] - 0.02, FA[1] + 0.05),
                    (sx * 0.055, FA[0], FA[1] - 0.004)],
               [0.02, 0.018, 0.015, 0.012], [0.062, 0.05, 0.036, 0.024], FRAME, segs=14, ex=3, per=5)
-    sweep(fr, [(-0.06, *ax(0.375)), (0.06, *ax(0.375))], 0.045, 0.085, FRAME, segs=16, ex=3.5, per=1)
+    sweep(fk, [(-0.06, *ax(0.375)), (0.06, *ax(0.375))], 0.045, 0.085, FRAME, segs=16, ex=3.5, per=1)
     frame = finish_frame(fr, coll)
+    finish_frame(fk, coll, faces=3500)
     text_decal(frame, coll, 'FIETS!', BB, DT1, 0.52, 0.055, 0.0225, DEC)
 
     parts = MB('Parts')
@@ -926,29 +953,31 @@ def build_tt(coll, mats):
     sweep(parts, [(0, -0.203, 0.745), (0, -0.245, 0.945)], 0.022, 0.046, mats['carbon'], segs=16, ex=3, per=1)
     beam(parts, (0, -0.275, 0.948), (0, -0.215, 0.948), 0.05, 0.018, mats['carbon'], ex=4)
     saddle(parts, -0.235, 0.985, mats['saddle'], mats['carbon'], L=0.24, W=0.13, nose=0.06, th=0.032)
-    # bentobox op de bovenbuis en voorkap over stuurpen
+    # bentobox op de bovenbuis (vast) en voorkap over stuurpen (draait mee)
     prism(parts, [(0.06, 0.80), (0.30, 0.80), (0.33, 0.812), (0.33, 0.86), (0.30, 0.862), (0.06, 0.832)],
           -0.03, 0.03, mats['matte'])
-    prism(parts, [(0.31, 0.78), (0.37, 0.74), (0.52, 0.775), (0.575, 0.82), (0.56, 0.845), (0.33, 0.84)],
+    front = MB('Front')
+    prism(front, [(0.31, 0.78), (0.37, 0.74), (0.52, 0.775), (0.575, 0.82), (0.56, 0.845), (0.33, 0.84)],
           -0.028, 0.028, mats['carbon'])
     for sx in (-1, 1):
         # basisstuur met hoorns
-        tube(parts, [(sx * 0.02, 0.47, 0.835), (sx * 0.16, 0.48, 0.836), (sx * 0.2, 0.52, 0.835),
+        tube(front, [(sx * 0.02, 0.47, 0.835), (sx * 0.16, 0.48, 0.836), (sx * 0.2, 0.52, 0.835),
                      (sx * 0.205, 0.6, 0.826), (sx * 0.2, 0.645, 0.8)], 0.0125, mats['tape'], segs=12, per=4)
-        beam(parts, (sx * 0.2, 0.64, 0.802), (sx * 0.2, 0.69, 0.775), 0.012, 0.018, mats['matte'], ex=3)
+        beam(front, (sx * 0.2, 0.64, 0.802), (sx * 0.2, 0.69, 0.775), 0.012, 0.018, mats['matte'], ex=3)
         # armsteunen op risers + opzetstuur met ski-bocht
-        tube(parts, [(sx * 0.09, 0.3, 0.84), (sx * 0.09, 0.3, 0.922)], 0.01, mats['carbon'], segs=10, per=1)
-        beam(parts, (sx * 0.095, 0.235, 0.932), (sx * 0.095, 0.345, 0.932), 0.07, 0.024, mats['matte'], ex=5)
-        tube(parts, [(sx * 0.07, 0.26, 0.916), (sx * 0.062, 0.48, 0.916), (sx * 0.056, 0.56, 0.93),
+        tube(front, [(sx * 0.09, 0.3, 0.84), (sx * 0.09, 0.3, 0.922)], 0.01, mats['carbon'], segs=10, per=1)
+        beam(front, (sx * 0.095, 0.235, 0.932), (sx * 0.095, 0.345, 0.932), 0.07, 0.024, mats['matte'], ex=5)
+        tube(front, [(sx * 0.07, 0.26, 0.916), (sx * 0.062, 0.48, 0.916), (sx * 0.056, 0.56, 0.93),
                      (sx * 0.052, 0.6, 0.962)], 0.011, mats['carbon'], segs=12, per=5)
-        beam(parts, (sx * 0.052, 0.598, 0.958), (sx * 0.052, 0.612, 0.985), 0.016, 0.016, mats['matte'], ex=3)
+        beam(front, (sx * 0.052, 0.598, 0.958), (sx * 0.052, 0.612, 0.985), 0.016, 0.016, mats['matte'], ex=3)
     o, rmax = road_common(coll, mats, RA, FA, BB, ax, FRAME, (0.065, 0.085, {'spoke_m': mats['matte']}),
                           [11, 12, 13, 14, 15, 16, 17, 19, 21, 24, 27, 30], [(54, 0.048), (40, 0.04)], 20,
                           (0.07, 0.07), cog_x0=0.064)
     road_drivetrain(parts, mats, RA, BB, rmax, o['cassette'], o['cog_x0'], seat_line(BB, 78))
-    caliper(parts, FA, 0.07, 128, mats['matte'])
+    caliper(front, FA, 0.07, 128, mats['matte'])
     caliper(parts, RA, 0.07, 32, mats['matte'])
     parts.to_object(coll)
+    front.to_object(coll)
     hands = [0.055, 0.968, 0.55]
     elbows = [0.1, 0.985, 0.27]
     return frame, hands, elbows
@@ -1011,13 +1040,15 @@ def build_hardtail(coll, mats):
     sweep(parts, [(0, *sl(0.425)), (0, *sl(0.445))], 0.042, 0.044, mats['matte'], segs=16, per=1)
     sp = sl(0.657)
     saddle(parts, sp[0] + 0.018, sp[1] + 0.044, mats['saddle'], mats['alu'], L=0.26, W=0.13)
-    susp_fork(parts, ax, 0.48, 0.057, 0.0145, 0.0195, mats)
-    clamp = stem(parts, ax, 0.60, 0.665, 0.07, 11, mats['matte'], mats['matte'], w=0.036, d=0.04)
-    hands = flat_bar(parts, clamp, mats, half=0.36, rise=0.015)
+    front = MB('Front')
+    susp_fork(front, ax, 0.48, 0.057, 0.0145, 0.0195, mats)
+    clamp = stem(front, ax, 0.60, 0.665, 0.07, 11, mats['matte'], mats['matte'], w=0.036, d=0.04)
+    hands = flat_bar(front, clamp, mats, half=0.36, rise=0.015)
     mtb_common(coll, mats, RA, FA, BB, parts, {'wall': mats['tan']}, (0.082, 0.072))
-    caliper(parts, FA, 0.082, 118, mats['matte'], x=-0.05)
+    caliper(front, FA, 0.082, 118, mats['matte'], x=-0.05)
     caliper(parts, RA, 0.072, 40, mats['matte'], x=-0.05)
     parts.to_object(coll)
+    front.to_object(coll)
     return frame, hands, None
 
 
@@ -1069,9 +1100,10 @@ def build_fullsus(coll, mats):
     c = sl(0.655)
     beam(parts, (0, c[0] - 0.03, c[1]), (0, c[0] + 0.03, c[1]), 0.05, 0.02, mats['matte'], ex=4)
     saddle(parts, c[0] + 0.018, c[1] + 0.043, mats['saddle'], mats['alu'], L=0.26, W=0.14)
-    susp_fork(parts, ax, 0.515, 0.062, 0.0163, 0.022, mats)
-    clamp = stem(parts, ax, 0.62, 0.695, 0.045, 2, mats['matte'], mats['matte'], w=0.04, d=0.04)
-    hands = flat_bar(parts, clamp, mats, half=0.37, rise=0.03, grip_m=M('Grip_fullsus', 0x2aa7e0, 0.8))
+    front = MB('Front')
+    susp_fork(front, ax, 0.515, 0.062, 0.0163, 0.022, mats)
+    clamp = stem(front, ax, 0.62, 0.695, 0.045, 2, mats['matte'], mats['matte'], w=0.04, d=0.04)
+    hands = flat_bar(front, clamp, mats, half=0.37, rise=0.03, grip_m=M('Grip_fullsus', 0x2aa7e0, 0.8))
     # schokdemper (piggyback) tussen steun en onderste link
     Ts, Bs = (-0.14, 0.635), (-0.125, 0.378)
     u = ((Bs[0] - Ts[0]), (Bs[1] - Ts[1]))
@@ -1096,9 +1128,10 @@ def build_fullsus(coll, mats):
         cyl_x(parts, p, -0.044, 0.044, 0.008, mats['alu'], segs=12)
     mtb_common(coll, mats, RA, FA, BB, parts, {'tire_h': 0.028, 'tire_w': 0.031, 'rim_m': mats['carbon']},
                (0.092, 0.082))
-    caliper(parts, FA, 0.092, 118, mats['matte'], x=-0.052)
+    caliper(front, FA, 0.092, 118, mats['matte'], x=-0.052)
     caliper(parts, RA, 0.082, 40, mats['matte'], x=-0.05)
     parts.to_object(coll)
+    front.to_object(coll)
     return frame, hands, None
 
 
@@ -1201,6 +1234,9 @@ def run(ids=None, export=True, render_dir=None, views=('side', '34')):
             frame['elbows'] = [round(v, 4) for v in elbows]
         cs, top = _SADDLE['pos']
         frame['saddle'] = [0.0, round(top, 4), round(cs, 4)]
+        # stuuras: punt (ter hoogte van de vooras) + eenheidsrichting omhoog
+        st = _STEER['ax']
+        frame['steer'] = [0.0, round(st.P0[1], 4), round(st.P0[0], 4), 0.0, round(st.d[1], 5), round(st.d[0], 5)]
         stats = {o.name: len(o.data.polygons) for o in coll.objects if o.type == 'MESH'}
         if export:
             path = os.path.join(OUT_DIR, bid + '.glb')

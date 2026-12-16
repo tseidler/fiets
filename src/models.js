@@ -7,7 +7,7 @@ import {
   frameDecalTexture, discTexture, sockTexture, isLightColor,
 } from './textures.js';
 import { buildModelBike } from './bikeModels.js';
-import { buildRealRider, hasRiderModel } from './rider.js';
+import { buildRealRider, hasRiderModel, orientLimb } from './rider.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -357,6 +357,7 @@ export function buildRider(char, bike, anchors = null) {
   // schouder en hand, iets naar buiten en omlaag gebogen.
   const H = anchors?.hands;
   const E = anchors?.elbows;
+  const uppers = [];
   for (const s of [-1, 1]) {
     const sh = V(0.17 * s, isMtb ? 1.31 : 1.22, isMtb ? 0.08 : 0.16);
     const hd = H ? V(H[0] * s, H[1], H[2]) : isMtb ? V(0.24 * s, 1.11, 0.46) : V(0.2 * s, 1.01, 0.55);
@@ -364,11 +365,13 @@ export function buildRider(char, bike, anchors = null) {
     if (E) el = V(E[0] * s, E[1], E[2]);
     else if (H) el = sh.clone().lerp(hd, 0.5).add(V((isMtb ? 0.05 : 0.02) * s, -0.03, -0.02));
     else el = isMtb ? V(0.23 * s, 1.2, 0.26) : V(0.18 * s, 1.1, 0.33);
-    g.add(tube(sh, el, 0.048, sleeve, 10));
+    const upper = tube(sh, el, 0.048, sleeve, 10);
+    g.add(upper);
     g.add(tube(el, hd, 0.037, skin, 10));
     const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), sleeve);
     shoulder.position.copy(sh);
     g.add(shoulder);
+    uppers.push(upper, shoulder);
     const glove = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), shoe);
     glove.position.copy(hd);
     g.add(glove);
@@ -408,7 +411,7 @@ export function buildRider(char, bike, anchors = null) {
     g.add(hip);
     return { hip, knee };
   };
-  g.userData = { legR: mkLeg(1), legL: mkLeg(-1) };
+  g.userData = { legR: mkLeg(1), legL: mkLeg(-1), head: headG, eye: [0, 0.01, 0.09], fpHide: [torso, headG, ...uppers] };
   return g;
 }
 
@@ -441,7 +444,13 @@ function solveLegIK(leg, ik, ty, tz) {
   if (leg.foot) leg.foot.rotation.x = ik.tilt - delta;
 }
 
-// Renner + fiets als één rig, met animate(dt, {phase, speed}).
+// Stuurhoek → handen: greep om de stuuras gedraaid, onderarm erheen gericht
+// (elleboog blijft staan). Gehoiste temporaries: draait in de hot loop.
+const _sq = new THREE.Quaternion();
+const _sv = new THREE.Vector3();
+
+// Renner + fiets als één rig, met animate(dt, {phase, speed, steer}); steer =
+// stuurhoek in rad, + = naar links (+x).
 // Alles hangt strikt onder deze group (crash-animatie roteert de hele rig).
 export function buildRig(char, bike) {
   const g = new THREE.Group();
@@ -455,15 +464,34 @@ export function buildRig(char, bike) {
   g.traverse((o) => {
     if (o.isMesh) o.castShadow = !o.userData.noShadow;
   });
-  const { wheelF, wheelB, crank, pedals, anchors } = b.userData;
+  const { wheelF, wheelB, crank, pedals, anchors, steer: steerPivot } = b.userData;
+  const arms = steerPivot && anchors?.steer ? r.userData.arms : null;
+  const axisP = arms ? new THREE.Vector3().fromArray(anchors.steer.p) : null;
+  const axisD = arms ? new THREE.Vector3().fromArray(anchors.steer.d) : null;
+  let steerNow = 0;
   // IK-ankers van het model (trapas + cranklengte) als die er zijn.
   const A = anchors ?? { bbY: IK_BBY, bbZ: IK_BBZ, pedR: IK_PEDR };
   const pedal0 = pedals[0];
   const pedal1 = pedals[1];
   const { legL, legR } = r.userData;
+  // Voor de ik-camera: hoofd + ooghoogte, en wat de speler zelf niet ziet.
+  g.userData.head = r.userData.head;
+  g.userData.eye = r.userData.eye;
+  g.userData.fpHide = r.userData.fpHide;
   const ik = r.userData.ik ?? IK_DEFAULT;
   // Hot loop: uitsluitend scalaire operaties, nul allocaties.
-  g.userData.animate = (dt, { phase = 0, speed = 0 } = {}) => {
+  g.userData.animate = (dt, { phase = 0, speed = 0, steer = 0 } = {}) => {
+    if (steerPivot && Math.abs(steer - steerNow) > 1e-4) {
+      steerNow = steer;
+      steerPivot.rotation.y = steer;
+      if (arms) {
+        _sq.setFromAxisAngle(axisD, steer);
+        for (const a of arms) {
+          _sv.subVectors(a.grip, axisP).applyQuaternion(_sq).add(axisP);
+          orientLimb(a.fore, a.elbow, _sv);
+        }
+      }
+    }
     wheelF.rotation.x += (speed * dt) / WHEEL_R;
     wheelB.rotation.x += (speed * dt) / WHEEL_R;
     crank.rotation.x = phase;

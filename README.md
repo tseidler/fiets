@@ -21,7 +21,7 @@ Open daarna http://localhost:5173 in Chrome.
 | **D** / **L** | Naar rechts sturen |
 | **Spatie** | Springen over obstakels |
 | **F** | Power-up gebruiken |
-| **V** | Wissel camerastandpunt (over de schouder / vlak achter) |
+| **V** | Wissel camerastandpunt (over de schouder / vlak achter / ik: door de ogen van je renner) |
 | **P** | Pauze |
 | **Q** | Beeldkwaliteit hoog / laag |
 | **Esc** | Terug naar menu |
@@ -41,7 +41,7 @@ Open daarna http://localhost:5173 in Chrome.
 ## Aanpassen
 
 - Renners en fietsen (kleuren, stats, welk model): `src/data.js`
-- Fietsmodellen: vijf GLB's in `public/models/bikes/` (klassieke racer, aero-racer, tijdritfiets, hardtail en full-suspension MTB). Ze worden gegenereerd door `tools/bikes/build_bikes.py` (Blender 4.2+): `blender -b -P tools/bikes/build_bikes.py`. Aandrijving zit rechts van de renner, remschijven links. Het kader wordt in het spel getint in de kleur van de gekozen fiets; de lak per model staat in `src/bikeModels.js`.
+- Fietsmodellen: vijf GLB's in `public/models/bikes/` (klassieke racer, aero-racer, tijdritfiets, hardtail en full-suspension MTB). Ze worden gegenereerd door `tools/bikes/build_bikes.py` (Blender 4.2+): `blender -b -P tools/bikes/build_bikes.py`. Aandrijving zit rechts van de renner, remschijven links. Vork (`Fork`) en stuur, stuurpen en voorrem (`Front`, bij de MTB's ook de veervork) zijn aparte objecten; met het voorwiel draaien ze om de stuuras (custom prop `steer` op het kader) als je stuurt, en de onderarmen van de renner draaien mee. Het kader wordt in het spel getint in de kleur van de gekozen fiets; de lak per model staat in `src/bikeModels.js`.
 - Obstakels en moeilijkheid: `src/world.js` (`OB_DEFS` en de spawn-afstanden in `Obstacles.update`)
 - Renner: `public/models/rider.glb`, gegenereerd door `tools/bikes/build_rider.py` (`blender -b -P tools/bikes/build_rider.py`). `src/rider.js` zet de lichaamsdelen in de houding van de gekozen fiets (bekken op het zadel, handen op het stuur, voeten op de pedalen).
 - Decor langs de weg: vier GLB's in `public/models/decor/`, elk gebouwd door een Blender-script in `tools/decor/` (gedeelde bouwstenen in `tools/decor/lib.py`):
@@ -56,5 +56,5 @@ Open daarna http://localhost:5173 in Chrome.
   Opnieuw bouwen: `blender -b -P tools/decor/build_<naam>.py` (voeg `-- --render` toe voor previews). `src/envModels.js` laadt ze; `src/world.js` kiest per plek wat er komt (naaldbomen op de cols, platanen in de allées, het dorp bij publiekszones).
 - Grondtexturen (PBR, naadloos): `public/textures/`, gemaakt door `tools/textures/build_textures.py` (`blender -b -P tools/textures/build_textures.py`).
 - Beeld: `src/render.js` (lucht, omgevingslicht, nevel, post-processing; toets **Q** wisselt hoog/laag), `src/grass.js` (3D-gras), `src/groundMaterial.js` (grond, berm, kasseien) en `terrain.groundHeight` (heuvels naast de weg).
-- Vermogen, snelheid en stamina: `src/physics.js` (arcade-afstelling bovenin; tests: `npm test`). Sprong, sturen en camera: `src/game.js`
+- Vermogen, snelheid en stamina: `src/physics.js` (arcade-afstelling bovenin; tests: `npm test`). Sprong, sturen en camera: `src/game.js`. De ik-camera (V, derde stand) zit iets achter en boven de ogen van je renner, met romp, hoofd en bovenarmen alleen voor die camera onzichtbaar, zodat je stuur, handen en voorwiel ziet (`FP_*` bovenin `src/game.js`)
 - Peloton: `src/peloton.js` (opstelling, beweging, contact, klassement) en `src/botBrain.js` (koersgedrag: volgen, aanvallen, sprinten, obstakels ontwijken); de computer-renners staan in `BOTS` in `src/data.js`. Debug: `?debug` zet de race op `window.__race`, `?start=5000` begint verderop in het parcours.

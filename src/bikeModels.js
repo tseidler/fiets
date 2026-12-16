@@ -4,7 +4,9 @@
 // remschijven links. Elke fietsvariant uit data.js kiest een model via
 // def.model en tint het kader in def.color.
 // Bewegende onderdelen (wielen, crank, pedalen) hangen in wereld-gerichte
-// pivot-groups zodat animate() ze simpelweg om de x-as draait.
+// pivot-groups zodat animate() ze simpelweg om de x-as draait. Vork, stuur
+// (Fork/Front) en voorwiel hangen bovendien in steerPivot, waarvan de lokale
+// y-as de stuuras is: rotation.y = stuurhoek.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -78,10 +80,29 @@ function makeTemplate(scene) {
   root.position.set(0, WHEEL_R - (fc.y + bc.y) / 2, -(fc.z + bc.z) / 2);
   root.updateMatrixWorld(true);
 
-  gamePivot(root, worldCenter(front), 'pivotWheelF', [front]);
+  const wheelF = gamePivot(root, worldCenter(front), 'pivotWheelF', [front]);
   gamePivot(root, worldCenter(back), 'pivotWheelB', [back]);
 
   const anchors = {};
+  const frame = scene.getObjectByName('Frame');
+  // Stuuras uit de extras van het kader: [punt, richting] in glTF-coördinaten.
+  // De pivot kantelt alleen om x (de as ligt in het yz-vlak), dus het voorwiel
+  // erin blijft om zijn eigen x-as draaien.
+  const st = frame?.userData?.steer;
+  const steerNodes = ['Fork', 'Front'].map((n) => scene.getObjectByName(n)).filter(Boolean);
+  if (Array.isArray(st) && st.length === 6 && steerNodes.length) {
+    const p = scene.localToWorld(new THREE.Vector3(st[0], st[1], st[2]));
+    const d = new THREE.Vector3(st[3], st[4], st[5]).normalize(); // root draait niet
+    const pivot = new THREE.Group();
+    pivot.name = 'steerPivot';
+    pivot.position.copy(root.worldToLocal(p.clone()));
+    pivot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+    root.add(pivot);
+    pivot.updateMatrixWorld(true);
+    for (const n of [...steerNodes, wheelF]) pivot.attach(n);
+    // In rig-ruimte, voor de handen van de renner (models.js).
+    anchors.steer = { p: p.toArray(), d: d.toArray() };
+  }
   const gear = scene.getObjectByName('Crank');
   const pedalNodes = ['PedalL', 'PedalR'].map((n) => scene.getObjectByName(n)).filter(Boolean);
   if (gear && pedalNodes.length === 2) {
@@ -96,7 +117,6 @@ function makeTemplate(scene) {
   }
   // Handen (en bij de tijdritfiets ellebogen op de armsteunen) en het zadel
   // (bovenkant, midden) voor de houding van de renner.
-  const frame = scene.getObjectByName('Frame');
   anchors.hands = anchorPoint(scene, frame, 'hands');
   anchors.elbows = anchorPoint(scene, frame, 'elbows');
   anchors.saddle = anchorPoint(scene, frame, 'saddle');
@@ -171,6 +191,7 @@ export function buildModelBike(def) {
   g.userData = {
     wheelF: find('pivotWheelF'),
     wheelB: find('pivotWheelB'),
+    steer: find('steerPivot'),
     crank: find('crankPivot') || new THREE.Group(),
     pedals: pedals.length === 2 ? pedals : [new THREE.Group(), new THREE.Group()],
     anchors: t.anchors.pedR ? t.anchors : null,

@@ -120,15 +120,17 @@ function cloneWith(name, mats) {
 }
 
 const _m = new THREE.Matrix4();
+const _lx = new THREE.Vector3(), _ly = new THREE.Vector3(), _lz = new THREE.Vector3();
 // Group op `from`, lokale -y wijst naar `to` (ledematen hangen langs -y),
 // lokale +z zo veel mogelijk naar voren/boven (biceps en duim goed gedraaid).
-function orientLimb(group, from, to) {
-  const y = new THREE.Vector3().subVectors(from, to).normalize();
-  const z = new THREE.Vector3(0, 0.6, 0.8);
+// Zonder allocaties: ook per frame bruikbaar (onderarm volgt het stuur).
+export function orientLimb(group, from, to) {
+  const y = _ly.subVectors(from, to).normalize();
+  const z = _lz.set(0, 0.6, 0.8);
   z.addScaledVector(y, -z.dot(y));
   if (z.lengthSq() < 1e-6) z.set(1, 0, 0).addScaledVector(y, -y.x);
   z.normalize();
-  const x = new THREE.Vector3().crossVectors(y, z);
+  const x = _lx.crossVectors(y, z);
   group.quaternion.setFromRotationMatrix(_m.makeBasis(x, y, z));
   group.position.copy(from);
 }
@@ -198,6 +200,8 @@ export function buildRealRider(char, bike, anchors, number) {
   torso.add(head);
 
   // Armen in rig-ruimte (side +1 = +x = linkerkant van de renner).
+  const uppers = [];
+  const arms = []; // onderarm + elleboog + handgreep, voor het sturen (models.js)
   for (const side of [1, -1]) {
     const S = shoulderAt(hip, theta, side);
     const hand = new THREE.Vector3(H[0] * side, H[1], H[2]);
@@ -212,6 +216,7 @@ export function buildRealRider(char, bike, anchors, number) {
     const upper = new THREE.Group();
     orientLimb(upper, S, el);
     upper.add(cloneWith(`UpperArm${sfx}`, mats));
+    uppers.push(upper);
     const fore = new THREE.Group();
     const end = el.clone().add(hand.clone().sub(el).normalize().multiplyScalar(FORE));
     orientLimb(fore, el, end);
@@ -219,6 +224,7 @@ export function buildRealRider(char, bike, anchors, number) {
     if (neutral) fist.rotation.y = side * Math.PI / 2;
     fore.add(cloneWith(`Forearm${sfx}`, mats), fist);
     g.add(upper, fore);
+    arms.push({ fore, elbow: el, grip: hand });
   }
 
   const mkLeg = (side) => {
@@ -241,6 +247,14 @@ export function buildRealRider(char, bike, anchors, number) {
     legR: mkLeg(1),
     legL: mkLeg(-1),
     ik: { hipY: hip.y, hipZ: hip.z, L1: THIGH, L2: SHIN, footY: ANKLE_UP, footZ: ANKLE_BACK, tilt: FOOT_TILT },
+    // Ik-camera (game.js): hoofd-group, de ogen in hoofdcoördinaten
+    // (build_rider.py: oogbol op ~0.19 boven het nekgewricht, ~0.1 naar voren)
+    // en wat de ik-camera niet toont (romp met hoofd en bovenarmen: die zitten
+    // vlak onder de camera; onderarmen en handen blijven).
+    head,
+    fpHide: [torso, ...uppers],
+    arms,
+    eye: [0, 0.19, 0.1],
   };
   return g;
 }

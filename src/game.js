@@ -32,7 +32,19 @@ const KEYMAP = {
   KeyW: 'up', KeyI: 'up', KeyS: 'down', KeyK: 'down',
   KeyA: 'left', KeyJ: 'left', KeyD: 'right', KeyL: 'right',
 };
-const CAM_NAMES = ['Camera: SCHOUDER', 'Camera: ACHTER'];
+const CAM_NAMES = ['Camera: SCHOUDER', 'Camera: ACHTER', 'Camera: IK'];
+// Ik-camera (camMode 2). In koershouding hangen de ogen bijna recht boven de
+// handen, dus vanuit het echte oog vallen stuur en voorwiel uit beeld. Daarom
+// zit de camera FP_BACK achter en FP_UP boven het oog (rig-assen) en zijn romp
+// en hoofd voor de camera onzichtbaar (eigen laag; de zon ziet die laag wel,
+// dus de schaduw op de weg blijft heel). Armen, handen, stuur en voorwiel staan
+// onderin beeld, de weg vooruit erboven (bovenarmen zitten vlak onder de
+// camera en zijn ook weg). Kleiner near-vlak: de onderarmen zijn dichtbij.
+const HIDE_LAYER = 1;
+const FP_BACK = 0.5, FP_UP = 0.25; // m t.o.v. het oog
+const FP_TILT = 0.45; // rad blik omlaag
+const FP_FOV = 78;
+const FP_NEAR = 0.05, NEAR = 0.3;
 // Power-ups (zie powerups.js). BOOST: 5 s lang BOOST_W extra vermogen zonder
 // dat het stamina kost. FEATHER: 1.5×
 // spronghoogte (hoogte ~ vy², dus vy × √1.5) gedurende 10 s, met vy-cap zodat
@@ -77,6 +89,7 @@ export class Race {
     // Lucht, zon, nevel, parcours en nabewerking (environment.js).
     this.env = new Environment(renderer, this.scene, this.camera, rng, this.ambiance, this.terrain, this.stage);
     this.world = this.env.world;
+    this.env.sun.shadow.camera.layers.enable(HIDE_LAYER);
     this.post = this.env.post;
     this.dust = new DustFX(this.scene);
     this.world.grass.setVisible(this.post.quality === 'hoog');
@@ -85,6 +98,10 @@ export class Race {
     // (leunen in de bocht) — elk in het frame van de vorige.
     this.rig.rotation.order = 'YXZ';
     this.scene.add(this.rig);
+    // Eigen romp en hoofd op HIDE_LAYER: de ik-camera laat die laag weg, de
+    // andere camera's en de zonneschaduw tonen ze gewoon.
+    for (const part of this.rig.userData.fpHide ?? []) part.traverse((o) => o.layers.set(HIDE_LAYER));
+    this.camera.layers.enable(HIDE_LAYER);
     // Computer-renners op de startlijn rond de speler (eigen RNG-stream 4).
     this.peloton = new Peloton(this.scene, this.terrain, this.world, rng.fork(4), this.stage, char, this.startZ);
     this.draft = 1;
@@ -129,8 +146,8 @@ export class Race {
     this.nextMilestone = (Math.floor(this.z / 1000) + 1) * 1000;
     this.nextColCheck = this.z + 250; // eerstvolgende z waarop we op een col checken
     this.curZone = null;
-    // Camerastandpunt (V): 0 = over de schouder, 1 = vlak achter/boven.
-    this.camMode = localStorage.getItem('fiets.cam2') === '1' ? 1 : 0;
+    // Camerastandpunt (V): 0 = over de schouder, 1 = vlak achter/boven, 2 = ik.
+    this.camMode = Math.min(2, Math.max(0, Number(localStorage.getItem('fiets.cam2')) || 0));
     this.best = Number(localStorage.getItem('fiets.best') || 0);
 
     this.camPos = new THREE.Vector3(
@@ -141,6 +158,8 @@ export class Race {
     // Gehoiste vectors: geen per-frame allocaties in de hot loop.
     this._camTarget = new THREE.Vector3();
     this._look = new THREE.Vector3();
+    this._eye = new THREE.Vector3();
+    this._fpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
     this.hud = {
       root: el('hud'), speed: el('speed-num'), dist: el('hud-dist'),
@@ -182,7 +201,7 @@ export class Race {
       return;
     }
     if (e.code === 'KeyV') {
-      this.camMode = 1 - this.camMode;
+      this.camMode = (this.camMode + 1) % CAM_NAMES.length;
       localStorage.setItem('fiets.cam2', String(this.camMode));
       this.toast(CAM_NAMES[this.camMode], 900);
       return;
@@ -554,7 +573,7 @@ export class Race {
     this.pedalPhase += (this.pedalTarget - this.pedalPhase) * Math.min(1, dt * 9);
     const curveHere = this.terrain.curveAt(this.z);
     this.rig.position.set(curveHere + this.x, this.y, this.z);
-    this.rig.userData.animate(dt, { phase: this.pedalPhase, speed: this.speed });
+    this.rig.userData.animate(dt, { phase: this.pedalPhase, speed: this.speed, steer: this.steerA ?? 0 });
 
     // Camera volgt met lichte vertraging en snelheids-FOV; volgt h(z) én de
     // bochtige wegas x(z) zodat je over toppen en door bochten blijft kijken.
@@ -563,7 +582,11 @@ export class Race {
     const hHere = this.terrain.heightAt(this.z);
     const airLift = this.y - hHere;
     let lerpRate;
-    if (this.camMode === 1) {
+    const fp = this.camMode === 2;
+    if (fp !== this._fpOn) this.setFirstPerson(fp);
+    if (fp) {
+      this.updateFirstPersonCam(dt);
+    } else if (this.camMode === 1) {
       // Vlak achter en iets boven de renner; schuift grotendeels mee opzij.
       const zc = this.z - 3.4, zl = this.z + 6;
       this._camTarget.set(this.terrain.curveAt(zc) + this.x * 0.85, 2.0 + this.terrain.heightAt(zc) + airLift * 0.5, zc);
@@ -579,17 +602,20 @@ export class Race {
       this._look.set(this.terrain.curveAt(zl) + this.x - 0.6, 0.4 + this.terrain.heightAt(zl) + airLift * 0.6, zl);
       lerpRate = 16;
     }
-    this.camPos.lerp(this._camTarget, 1 - Math.exp(-dt * lerpRate));
-    this.camera.position.copy(this.camPos);
-    if (this.shake > 0) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.35;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.35;
+    if (!fp) {
+      this.camPos.lerp(this._camTarget, 1 - Math.exp(-dt * lerpRate));
+      this.camera.position.copy(this.camPos);
+      if (this.shake > 0) {
+        this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.35;
+        this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.35;
+      }
+      this.camera.lookAt(this._look);
     }
-    this.camera.lookAt(this._look);
-    this.peloton.hideNearCamera(this.camera.position);
+    // Ik-camera zit tussen de renners: alleen wie echt door je hoofd rijdt verdwijnt.
+    this.peloton.hideNearCamera(this.camera.position, fp ? 1.1 : 2.2);
     // Ratio-cap: tijdens de turbo-boost mag de FOV extra open (snelheidsgevoel),
     // maar niet onbeperkt.
-    this.camera.fov = 62 + Math.min(1.7, this.speed / REF_SPEED) * 12;
+    this.camera.fov = (fp ? FP_FOV : 62) + Math.min(1.7, this.speed / REF_SPEED) * (fp ? 8 : 12);
     this.camera.updateProjectionMatrix();
 
     // Zon-frustum blijft gecentreerd op de speler, meedeinend met h(z) en x(z)
@@ -618,6 +644,57 @@ export class Race {
     if (fx !== this._fxStr) {
       this._fxStr = fx;
       this.hud.itemFx.textContent = fx;
+    }
+  }
+
+  // Ik-camera aan/uit: romp en hoofd weg uit beeld en een kleiner near-vlak. Bij
+  // terugschakelen begint de volgcamera waar de ik-camera was (glijdt terug).
+  setFirstPerson(on) {
+    this._fpOn = on;
+    if (on) this.camera.layers.disable(HIDE_LAYER);
+    else {
+      this.camera.layers.enable(HIDE_LAYER);
+      this.camPos.copy(this.camera.position);
+    }
+    this.camera.near = on ? FP_NEAR : NEAR;
+  }
+
+  // Camera bij de ogen van de renner (zie FP_BACK). Richting = de rijhouding van de rig
+  // (yaw door de bocht en het sturen, pitch met de helling, leunen in de
+  // bocht) plus FP_TILT omlaag. Op de kasseien trilt het beeld, en tijdens
+  // een val tuimelt de blik mee maar gedempt (de rig maakt hele salto's).
+  updateFirstPersonCam(dt) {
+    const rig = this.rig;
+    const e = this._fpEuler;
+    if (this.crashed) {
+      const k = Math.min(1, this.crashT / 0.5);
+      e.set(FP_TILT + 0.6 * k + Math.sin(this.crashT * 9) * 0.25, rig.rotation.y, rig.rotation.z * 1.5);
+      // Ogen zakken naar het asfalt.
+      this._eye.set(rig.position.x, rig.position.y + 1.45 - 1.1 * k, rig.position.z);
+    } else {
+      rig.updateMatrixWorld(true);
+      const [ex, ey, ez] = rig.userData.eye;
+      this._eye.set(ex, ey, ez);
+      rig.userData.head.localToWorld(this._eye);
+      // Oog → rig-ruimte, daar achteruit/omhoog, terug naar de wereld.
+      rig.worldToLocal(this._eye);
+      this._eye.y += FP_UP;
+      this._eye.z -= FP_BACK;
+      rig.localToWorld(this._eye);
+      e.set(rig.rotation.x + FP_TILT, rig.rotation.y, rig.rotation.z);
+    }
+    // In rig-termen (kijkt naar +z, +x-rotatie = omlaag). Een camera kijkt
+    // naar -z: q·Ry(π) = Ry(yaw+π)·Rx(−pitch)·Rz(−roll).
+    e.y += Math.PI;
+    e.x = -e.x;
+    e.z = -e.z;
+    this.camera.quaternion.setFromEuler(e);
+    this.camera.position.copy(this._eye);
+    let jit = this.shake * 0.12;
+    if (this.onPave && this.grounded) jit += 0.012 + this.speed * 0.0012;
+    if (jit > 0) {
+      this.camera.position.x += (Math.random() - 0.5) * jit;
+      this.camera.position.y += (Math.random() - 0.5) * jit;
     }
   }
 
