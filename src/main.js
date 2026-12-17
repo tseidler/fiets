@@ -12,7 +12,6 @@ import { CxRace, CX_TRACK_DATA, fmtLap } from './cx/cxRace.js';
 import { TitleScene } from './titleScene.js';
 import { sfx } from './audio.js';
 import { touch, IS_MOBILE } from './touch.js';
-import { unlockSpeech } from './cx/announcer.js';
 
 // Parcours-opties: index 0 = oneindig gegenereerd, daarna de vaste etappes en
 // als laatste de veldrit (cx/).
@@ -43,7 +42,6 @@ function unlockMobile() {
   if (mobileReady) return;
   mobileReady = true;
   sfx.ensure();
-  unlockSpeech(); // iOS: spraak (speaker) pas na een tik
   touch.enableMotion();
   document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
   keepAwake();
