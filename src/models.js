@@ -478,6 +478,7 @@ export function buildRig(char, bike) {
   g.userData.head = r.userData.head;
   g.userData.eye = r.userData.eye;
   g.userData.fpHide = r.userData.fpHide;
+  g.userData.arms = r.userData.arms; // onderarmen (ik-camera: verlengstuk, zie fpCam.js)
   const ik = r.userData.ik ?? IK_DEFAULT;
   // Hot loop: uitsluitend scalaire operaties, nul allocaties.
   g.userData.animate = (dt, { phase = 0, speed = 0, steer = 0 } = {}) => {

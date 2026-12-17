@@ -13,6 +13,11 @@
 import * as THREE from 'three';
 
 export const HIDE_LAYER = 1;
+// Alleen voor de ik-camera: de onderarmen lopen door tot achter de camera,
+// anders zie je de stompjes bij de elleboog (de bovenarmen zijn verborgen).
+export const FP_LAYER = 2;
+const ARM_EXT = 0.7; // m verlengstuk achter de elleboog
+const ARM_R0 = 0.039, ARM_R1 = 0.05; // m straal bij de elleboog en aan het eind
 const FP_BACK = 0.45, FP_UP = -0.22; // m t.o.v. het oog: onderkant nek
 const FP_TILT = 0.22; // rad blik omlaag
 export const FP_FOV = 80;
@@ -27,6 +32,7 @@ export class FirstPersonCam {
     this.on = false;
     for (const part of rig.userData.fpHide ?? []) part.traverse((o) => o.layers.set(HIDE_LAYER));
     camera.layers.enable(HIDE_LAYER);
+    this.addArmExtensions(rig);
     sun.shadow.camera.layers.enable(HIDE_LAYER);
     this._eye = new THREE.Vector3();
     this._e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -36,13 +42,36 @@ export class FirstPersonCam {
     this._vibT = 0;
   }
 
+  // Verlengstuk per onderarm in het verlengde van de onderarm, vanaf de
+  // elleboog naar achteren (de onderarm-group wijst met −y naar de hand).
+  // Zelfde huidmateriaal; dat gebruikt vertex colors, dus een lichte AO-kleur.
+  addArmExtensions(rig) {
+    for (const a of rig.userData.arms ?? []) {
+      let mat = null;
+      a.fore.children[0]?.traverse((o) => { if (!mat && o.isMesh) mat = o.material; });
+      if (!mat) continue;
+      const geo = new THREE.CylinderGeometry(ARM_R1, ARM_R0, ARM_EXT, 14, 1, true);
+      geo.translate(0, ARM_EXT / 2 - 0.02, 0);
+      const n = geo.attributes.position.count;
+      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.92), 3));
+      const ext = new THREE.Mesh(geo, mat);
+      ext.layers.set(FP_LAYER);
+      a.fore.add(ext);
+    }
+  }
+
   // Aan/uit: verborgen laag en near-vlak. Het eerste frame na aanzetten staat
   // de camera meteen op zijn plek (niet aanglijden).
   setActive(on) {
     this.on = on;
     this._snap = true;
-    if (on) this.camera.layers.disable(HIDE_LAYER);
-    else this.camera.layers.enable(HIDE_LAYER);
+    if (on) {
+      this.camera.layers.disable(HIDE_LAYER);
+      this.camera.layers.enable(FP_LAYER);
+    } else {
+      this.camera.layers.enable(HIDE_LAYER);
+      this.camera.layers.disable(FP_LAYER);
+    }
     this.camera.near = on ? FP_NEAR : this.near;
   }
 

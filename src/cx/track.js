@@ -25,6 +25,7 @@ const SURF_LIST = [SURF.asphalt, SURF.grass, SURF.sand];
 export const BRIDGE_CLEAR = 3.3; // m dek boven de onderste baan
 const BRIDGE_RAMP = 28; // m oprit aan elke kant (begint vóór de GPS-bult van de brug)
 const BRIDGE_DECK = 5; // m half dek
+const BRIDGE_FUNNEL = 25; // m waarin de baan smaller wordt naar de brug toe
 const W_DEFAULT = 6; // baanbreedte (m): ruimte om naast elkaar te rijden
 const W_START = 9; // start/finish op asfalt
 const W_PIT = 6.5; // in de zandkuil
@@ -149,6 +150,9 @@ export class CxTrack {
       let w = this.targetWidth(k);
       if (this.onBridge(s)) w = W_BRIDGE;
       else w = Math.min(w, Math.max(W_MIN, near[k] - LANE_GAP));
+      // trechter naar de brug: vloeiend smaller in BRIDGE_FUNNEL m
+      const bd = this.bridgeDist(s);
+      if (bd > 0 && bd < BRIDGE_FUNNEL) w = Math.min(w, W_BRIDGE + (w - W_BRIDGE) * smoothstep(0, BRIDGE_FUNNEL, bd));
       W[k] = w;
       S[k] = this.inPit(k) ? 2 : Math.min(s, L0 - s) < START_LEN ? 0 : 1;
     }
@@ -165,7 +169,9 @@ export class CxTrack {
     const s = k * this.step;
     const dStart = Math.min(s, this.L - s);
     let w = W_DEFAULT + (W_START - W_DEFAULT) * (1 - smoothstep(START_LEN - 40, START_LEN, dStart));
-    if (this.inPit(k)) w = Math.max(w, W_PIT);
+    // in de kuil iets breder, vloeiend vanaf de rand
+    const dp = Math.hypot(this.X[k] - PIT_C[0], -this.Z[k] - PIT_C[1]);
+    w = Math.max(w, W_DEFAULT + (W_PIT - W_DEFAULT) * smoothstep(PIT_R + 15, PIT_R - 5, dp));
     return w;
   }
 
@@ -278,6 +284,16 @@ export class CxTrack {
 
   idx(s) {
     return Math.round(this.wrap(s) / this.step) % this.N;
+  }
+
+  // m vóór of na de brug (langs de bovenste baan); 0 op de brug, Infinity zonder brug.
+  bridgeDist(s) {
+    const b = this.bridge;
+    if (!b) return Infinity;
+    const w = this.wrap(s);
+    if (w >= b.s0 && w <= b.s1) return 0;
+    const before = this.wrap(b.s0 - w), after = this.wrap(w - b.s1);
+    return Math.min(before, after);
   }
 
   onBridge(s) {

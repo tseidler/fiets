@@ -59,3 +59,14 @@ test('bochtsnelheid: haarspeld ~18 km/u, ervoor mag je nog remmen, rechtdoor vri
   assert.ok(before > inCorner && before < straight, `ervoor ${before}`);
   assert.ok(straight > 20, `rechtdoor ${straight}`);
 });
+
+test('breedte verandert geleidelijk (trechter naar de brug, kuil, start)', () => {
+  let max = 0;
+  for (let k = 0; k < t.N; k++) max = Math.max(max, Math.abs(t.W[(k + 1) % t.N] - t.W[k]));
+  // vloeiende vernauwing mag (einde asfaltstrook + trechter vallen samen:
+  // ~0,24 m/m); sprongen zoals de oude 2,6 m bij de brug niet
+  assert.ok(max <= 0.3, `breedtesprong ${max} m per meter`);
+  const b = t.bridge;
+  assert.ok(t.sample(b.s0 - 2).width < 4, 'vlak voor de brug al smal');
+  assert.ok(t.sample(b.s0 - 40).width > 5.5, 'verder weg weer breed');
+});

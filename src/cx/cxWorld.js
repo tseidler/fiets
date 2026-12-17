@@ -422,6 +422,17 @@ export class CxWorld {
     return hit;
   }
 
+  // Ligt (x, z) op de baan, op welk stuk dan ook (ook hetzelfde stuk in een
+  // haarspeld, en de brug)? margin = extra afstand buiten de rand.
+  onTrack(x, z, margin = 0, index = this.all) {
+    const t = this.track;
+    let hit = false;
+    index.each(x, z, 8, (q) => {
+      if (!hit && Math.hypot(t.X[q] - x, t.Z[q] - z) < t.W[q] / 2 + margin) hit = true;
+    });
+    return hit;
+  }
+
   // Druk publiek: in de kuil, bij start/finish en rond de brug.
   isCrowdZone(k) {
     const t = this.track;
@@ -447,7 +458,7 @@ export class CxWorld {
         let pt = null;
         if (!t.onBridge(s)) {
           t.toWorld(s, side * (t.W[kk] / 2 + 0.05), p);
-          if (!this.inOtherLane(p.x, p.z, kk, -0.05)) pt = { x: p.x, z: p.z, y: this.groundAt(p.x, p.z), zone: this.isCrowdZone(kk) };
+          if (!this.onTrack(p.x, p.z, -0.03)) pt = { x: p.x, z: p.z, y: this.groundAt(p.x, p.z), zone: this.isCrowdZone(kk) };
         }
         if (pt && prev && prev.zone === pt.zone) {
           const L = Math.hypot(pt.x - prev.x, pt.z - prev.z);
@@ -514,7 +525,7 @@ export class CxWorld {
         if (specs.length && k % FRONT_STEP === 0 && R() > 0.08) {
           const s = s0 + R() * 0.6;
           t.toWorld(s, side * (base + R() * 0.25), p);
-          if (!this.inOtherLane(p.x, p.z, k, 0.7) && !this.blocked(p.x, p.z)) {
+          if (!this.onTrack(p.x, p.z, 0.7) && !this.blocked(p.x, p.z)) {
             t.toWorld(s, 0, c);
             let tpl = specs[Math.floor(R() * specs.length)];
             if (/duivel|banaan/.test(tpl.name) && R() < 0.75) tpl = specs[Math.floor(R() * specs.length)];
@@ -536,7 +547,7 @@ export class CxWorld {
             const s = s0 + f + R() * 0.3;
             const lat = side * (base + r * ROW_GAP + (R() - 0.5) * 0.3);
             t.toWorld(s, lat, p);
-            if (this.inOtherLane(p.x, p.z, k, 0.8) || this.blocked(p.x, p.z)) continue;
+            if (this.onTrack(p.x, p.z, 0.8) || this.blocked(p.x, p.z)) continue;
             t.toWorld(s, 0, c);
             back.push({
               x: p.x, y: this.groundAt(p.x, p.z), z: p.z,
@@ -559,7 +570,7 @@ export class CxWorld {
       this.scene.add(g);
       this.fanTiles.push(g);
     }
-    for (const q2 of this.queues ?? []) back.push(...q2);
+    for (const q2 of this.queues ?? []) back.push(...q2.filter((f) => !this.onTrack(f.x, f.z, 0.8)));
     this.addLowCrowd(back);
   }
 
@@ -722,26 +733,32 @@ export class CxWorld {
       const L1 = t.toWorld(s2, hw, {}), R1 = t.toWorld(s2, -hw, {});
       quad(deck, v(L0), v(R0), v(R1), v(L1));
       quad(deck, v(R0, -th), v(L0, -th), v(L1, -th), v(R1, -th));
-      // doekpanelen (0,15 onder tot 1,05 boven het dek), u langs de brug
+      // doekpanelen (0,35 onder tot 1,05 boven het dek), u langs de brug.
+      // Per paneel twee enkelzijdige vlakken (binnen- en buitenkant), elk met
+      // leesbare tekst: dubbelzijdig toont de achterkant in spiegelbeeld.
       const du = Math.hypot(L1.x - L0.x, L1.z - L0.z) / 6;
-      for (const [A, B, sg] of [[L0, L1, 1], [R0, R1, -1]]) {
-        side.pos.push(...v(A, -0.35), ...v(B, -0.35), ...v(B, 1.05), ...v(A, -0.35), ...v(B, 1.05), ...v(A, 1.05));
-        const u0 = sg * u, u1 = sg * (u + du);
-        side.uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
+      for (const [A, B] of [[L0, L1], [R0, R1]]) {
+        const a0 = v(A, -0.35), b0 = v(B, -0.35), b1 = v(B, 1.05), a1 = v(A, 1.05);
+        side.pos.push(...a0, ...b0, ...b1, ...a0, ...b1, ...a1);
+        side.uv.push(u, 0, u + du, 0, u + du, 1, u, 0, u + du, 1, u, 1);
+        side.pos.push(...b0, ...a0, ...a1, ...b0, ...a1, ...b1);
+        side.uv.push(-(u + du), 0, -u, 0, -u, 1, -(u + du), 0, -u, 1, -(u + du), 1);
       }
       u += Math.hypot(L1.x - L0.x, L1.z - L0.z) / 6;
     }
-    const mk = (pos, mat, uv) => {
+    const mk = (pos, mat, uv, receive = true) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       g.computeVertexNormals();
       const mesh = new THREE.Mesh(g, mat);
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      mesh.receiveShadow = receive;
       this.scene.add(mesh);
     };
-    mk(deck, new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.95, side: THREE.DoubleSide }));
-    mk(side.pos, new THREE.MeshStandardMaterial({ map: bannerTexture(), roughness: 0.8, side: THREE.DoubleSide }), side.uv);
+    mk(deck, new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9, side: THREE.DoubleSide }));
+    // doeken vangen zelf geen schaduw (anders vlekkerige schaduw-acne)
+    mk(side.pos, new THREE.MeshStandardMaterial({ map: bannerTexture(), roughness: 0.8 }), side.uv, false);
     // Steiger: palen om de 2 m aan beide kanten, kruisverbanden, leuning.
     const metal = new THREE.MeshStandardMaterial({ color: 0xaab0b8, roughness: 0.4, metalness: 0.85 });
     const unit = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
@@ -750,20 +767,27 @@ export class CxWorld {
     const pa = {}, pb = {};
     const tube = (a, bb) => tubes.push([a.clone(), bb.clone()]);
     const A = new THREE.Vector3(), B = new THREE.Vector3();
+    // Palen die op de onderste baan zouden landen (de onderdoorgang) laten we
+    // weg, met hun kruisverbanden: daar moet je onderdoor kunnen fietsen.
+    // Boven het dek loopt de leuning wel gewoon door.
+    const freeBelow = (x, z) => !this.onTrack(x, z, 0.6, this.fine);
     let prevL = null, prevR = null;
     for (let s = b.s0 + 1; s <= b.s1 - 1; s += 2) {
       for (const sg of [1, -1]) {
         t.toWorld(s, sg * hw, pa);
         const gy = this.groundAt(pa.x, pa.z);
+        const free = freeBelow(pa.x, pa.z);
         A.set(pa.x, gy, pa.z);
         B.set(pa.x, pa.y + 1.05, pa.z);
-        tube(A, B);
+        const deckP = new THREE.Vector3(pa.x, pa.y - th, pa.z);
+        if (free) tube(A, B);
+        else tube(deckP, B); // alleen de leuningstijl boven het dek
         const prev = sg > 0 ? prevL : prevR;
         if (prev) {
           tube(prev.top, B); // leuning
-          if (pa.y - th - gy > 0.8) tube(prev.bottom, new THREE.Vector3(pa.x, pa.y - th, pa.z)); // kruisverband
+          if (free && prev.free && pa.y - th - gy > 0.8) tube(prev.bottom, deckP); // kruisverband
         }
-        const cur = { top: B.clone(), bottom: A.clone() };
+        const cur = { top: B.clone(), bottom: A.clone(), free };
         if (sg > 0) prevL = cur; else prevR = cur;
       }
     }
@@ -827,7 +851,7 @@ export class CxWorld {
       for (const sg of [1, -1]) {
         const k = t.idx(s);
         t.toWorld(s, sg * (t.W[k] / 2 + 0.55), w);
-        if (this.inOtherLane(w.x, w.z, k, 0.5)) continue;
+        if (this.onTrack(w.x, w.z, 0.4)) continue;
         t.toWorld(s, 0, cc);
         const f = makeFeatherFlag(colors[n % colors.length], texts[n % texts.length]);
         n++;
