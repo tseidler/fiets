@@ -302,6 +302,8 @@ export class CxWorld {
     this.scene = scene;
     this.track = track;
     this.snow = !!opts.snow;
+    // opts.lite (telefoon): minder rijen publiek, kortere zichtafstand.
+    this.lite = !!opts.lite;
     this.rand = makeRand(20260104);
     const b = track.bridge;
     const notBridge = (k) => !(b && track.onBridge(k * track.step));
@@ -573,7 +575,7 @@ export class CxWorld {
         const s0 = k * t.step;
         const base = t.W[k] / 2 + 0.85;
         // voorste rij: om de FRONT_STEP m
-        if (specs.length && k % FRONT_STEP === 0 && R() > 0.08) {
+        if (specs.length && k % (this.lite ? 2 * FRONT_STEP : FRONT_STEP) === 0 && R() > 0.08) {
           const s = s0 + R() * 0.6;
           t.toWorld(s, side * (base + R() * 0.25), p);
           if (!this.onTrack(p.x, p.z, 0.7) && !this.blocked(p.x, p.z)) {
@@ -591,7 +593,7 @@ export class CxWorld {
           }
         }
         // rijen erachter: om de CROWD_STEP m
-        const rows = zone ? ROWS_ZONE : ROWS;
+        const rows = this.lite ? (zone ? 4 : 2) : zone ? ROWS_ZONE : ROWS;
         for (let f = 0; f < 1; f += CROWD_STEP) {
           for (let r = 1; r <= rows; r++) {
             if (R() < 0.12) continue;
@@ -1085,11 +1087,11 @@ export class CxWorld {
     this._tileT = 10;
     for (const g of this.treeTiles ?? []) {
       const c = g.userData.center;
-      g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < TREE_VIEW;
+      g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < (this.lite ? TREE_VIEW * 0.7 : TREE_VIEW);
     }
     for (const g of this.fanTiles ?? []) {
       const c = g.userData.center;
-      g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < FAN_VIEW;
+      g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < (this.lite ? FAN_VIEW * 0.65 : FAN_VIEW);
     }
   }
 }

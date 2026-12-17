@@ -5,6 +5,7 @@
 // Kwaliteit (toets Q): 'hoog' = alles aan, 'laag' = zonder AO/bloom en met
 // lagere pixelratio, voor minder snelle computers.
 import * as THREE from 'three';
+import { IS_MOBILE } from './touch.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -15,7 +16,10 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 export const QUALITY_KEY = 'fiets.quality';
 export function getQuality() {
-  return localStorage.getItem(QUALITY_KEY) === 'laag' ? 'laag' : 'hoog';
+  const q = localStorage.getItem(QUALITY_KEY);
+  // telefoon: standaard laag (zonder AO/bloom), tenzij zelf anders gekozen
+  if (!q) return IS_MOBILE ? 'laag' : 'hoog';
+  return q === 'laag' ? 'laag' : 'hoog';
 }
 
 // Lucht per ambiance: troebelheid (heiig ↔ helder), Rayleigh (blauw), Mie
@@ -201,7 +205,8 @@ export class PostFX {
   // als de frametijd het vraagt.
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const budget = this.quality === 'hoog' ? 2.6e6 : 2.0e6;
+    // telefoon: veel minder pixels (klein scherm, zwakkere GPU)
+    const budget = IS_MOBILE ? 1.1e6 : this.quality === 'hoog' ? 2.6e6 : 2.0e6;
     const pr = Math.min(window.devicePixelRatio, 2, Math.sqrt(budget / (w * h))) * this.scale;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);

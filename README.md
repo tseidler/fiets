@@ -27,6 +27,22 @@ Open daarna http://localhost:5173 in Chrome.
 | **Esc** | Terug naar menu |
 | **← →** / **Enter** | Kiezen en bevestigen in de menu's |
 
+## Op de telefoon
+
+Staand en liggend, altijd met de ik-camera:
+
+| Gebaar | Actie |
+|---|---|
+| **Slepen ↔** | Sturen (hoe verder, hoe harder; loslaten = rechtdoor) |
+| **Slepen ↕** | Harder / zachter trappen |
+| **Verder omlaag slepen op 0 W** | Remmen |
+| **Tikken** of **schudden** | Springen |
+| **Tik op het power-up-vak** | Power-up gebruiken |
+
+Elke vinger kiest na een paar pixels een richting, dus met twee duimen kun je tegelijk sturen en trappen. Op de telefoon staat de beeldkwaliteit standaard op laag, met minder pixels, een kleinere schaduwkaart en in de veldrit minder rijen publiek. Bij de eerste tik gaat het scherm op volledig (Android) en blijft het aan tijdens het spelen.
+
+Schudden gebruikt de bewegingssensor. Op een iPhone vraagt die eerst toestemming en werkt hij alleen via https (bijvoorbeeld GitHub Pages), niet via `http://<ip>:5173` op je wifi. Tikken werkt altijd. Testen op een computer: `?mobile` achter de url.
+
 ## Spel
 
 - Kies 1 van de 3 renners: **Jef** (gele trui, allrounder, 72 kg / 300 W), **Pien** (bolletjestrui, lichte klimmer, 54 kg / 250 W, springt het hoogst), **Bram** (groene trui, sprinter, 84 kg / 330 W).

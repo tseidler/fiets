@@ -16,6 +16,7 @@ import { DustFX } from '../fx.js';
 import { FirstPersonCam, FP_FOV } from '../fpCam.js';
 import { sfx } from '../audio.js';
 import { Snowfall } from './snowfall.js';
+import { touch, IS_MOBILE, fitFov } from '../touch.js';
 
 const LAPS = Math.max(1, Math.min(9, Number(new URLSearchParams(location.search).get('laps')) || 2));
 const REF_SPEED = 14;
@@ -56,7 +57,7 @@ export class CxRace {
     this.ambiance = this.snow ? SNOW_AMBIANCE : pickAmbiance(rng.fork(0));
     this.atmo = new Atmosphere(renderer, this.scene, this.camera, this.ambiance);
     this.post = this.atmo.post;
-    this.world = new CxWorld(this.scene, this.track, { snow: this.snow });
+    this.world = new CxWorld(this.scene, this.track, { snow: this.snow, lite: IS_MOBILE });
     this.snowfall = this.snow ? new Snowfall(this.scene) : null;
     this.dust = new DustFX(this.scene);
     this.field = new CxField(this.scene, this.track, char, rng.fork(4), LAPS);
@@ -73,6 +74,7 @@ export class CxRace {
     this.raceStart = 0;
     this.keys = new Set();
     this.camMode = Math.min(2, Math.max(0, Number(localStorage.getItem('fiets.cam2')) || 0));
+    if (IS_MOBILE) this.camMode = 2; // telefoon: altijd de ik-camera
     this.bestLap = Number(localStorage.getItem(BEST_LAP_KEY + this.recKey) || 0);
     this._lastLap = 0;
 
@@ -196,14 +198,18 @@ export class CxRace {
       }
     }
     const riding = this.phase === 'riding';
+    // Telefoon (touch.js): slepen = sturen/vermogen, tikken of schudden = springen.
+    const ti = touch.consume();
 
     if (riding) {
       // Besturing: W/S verstellen het vermogen; op 0 W is S remmen.
       const down = this.held('down');
       if (this.held('up')) pl.engine.adjust(TARGET_RATE * dt);
       if (down) pl.engine.adjust(-TARGET_RATE_DOWN * dt);
-      const steer = (this.held('left') ? 1 : 0) - (this.held('right') ? 1 : 0);
-      pl.step(dt, { brake: down && pl.engine.target <= 0, steer }, this.time);
+      if (ti.dW) pl.engine.adjust(ti.dW);
+      if (ti.jump && pl.jump()) sfx.jump();
+      const steer = Math.max(-1, Math.min(1, (this.held('left') ? 1 : 0) - (this.held('right') ? 1 : 0) + ti.steer));
+      pl.step(dt, { brake: (down || ti.brakeHold) && pl.engine.target <= 0, steer }, this.time);
       // Stof in het zand (in de sneeuw stuift er niets).
       if (!this.snow && pl.surf?.id === 'sand' && pl.grounded && pl.speed > 2 && !pl.crashed) {
         this.track.toWorld(pl.s - 0.6, pl.x, this._w);
@@ -272,7 +278,7 @@ export class CxRace {
       this.camera.lookAt(this._look);
     }
     this.field.hideNearCamera(this.camera.position, fp ? 1.1 : 1.6);
-    this.camera.fov = (fp ? FP_FOV : 62) + Math.min(1.7, pl.speed / REF_SPEED) * (fp ? 8 : 12);
+    this.camera.fov = fitFov(fp ? FP_FOV : 62, this.camera.aspect) + Math.min(1.7, pl.speed / REF_SPEED) * (fp ? 8 : 12);
     this.camera.updateProjectionMatrix();
   }
 

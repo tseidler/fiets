@@ -2,7 +2,10 @@
 <html lang="nl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0d1017" />
   <title>FIETS! — Tour de Terry</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚴</text></svg>" />
   <style>
@@ -11,7 +14,7 @@
     body { font-family: 'Avenir Next', 'Helvetica Neue', Arial, sans-serif; color: #fff; }
     /* Alleen het Three.js-rendercanvas (direct kind van body) — profiel-
        canvassen in de etappekaartjes moeten gewoon in de flow staan. */
-    body > canvas { position: fixed; inset: 0; z-index: 0; display: block; }
+    body > canvas { position: fixed; inset: 0; z-index: 0; display: block; touch-action: none; }
     #ui { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
     .hidden { display: none !important; }
 
@@ -231,6 +234,44 @@
     .go-row { display: flex; justify-content: space-between; gap: 40px; font-size: 19px; padding: 6px 0; }
     .go-row span { color: #9aa4b8; font-weight: 600; }
     .go-row b { color: #ffd600; }
+
+    /* ── Telefoon (body.mobile, zie touch.js / main.js) ── */
+    body:not(.mobile) .m-only { display: none !important; }
+    body.mobile .d-only { display: none !important; }
+    body.mobile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .tbtn {
+      pointer-events: auto; font: 800 15px 'Avenir Next', Arial, sans-serif; letter-spacing: 0.5px;
+      color: #fff; background: rgba(13,16,23,0.72); border: 2px solid rgba(255,255,255,0.35);
+      border-radius: 12px; padding: 10px 16px; touch-action: manipulation;
+    }
+    .tbtn.main { background: #ffd600; color: #0d1017; border-color: #ffd600; }
+    .tbtn-row { display: flex; gap: 12px; justify-content: center; pointer-events: auto; }
+    #touch-ui { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; z-index: 5; }
+    #touch-ui .tbtn { padding: 6px 12px; font-size: 14px; }
+    .touch-help { font-size: 15px; font-weight: 700; color: #dfe4ee; line-height: 1.8; text-align: center; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+    .touch-help b { color: #ffd600; }
+    body.mobile #hud-item { pointer-events: auto; }
+    body.mobile #select-cards { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; pointer-events: auto;
+      touch-action: pan-x; max-width: 100vw; padding: 8px 12px; scroll-snap-type: x proximity; }
+    body.mobile #select-cards .card { flex: 0 0 auto; scroll-snap-align: center; }
+    body.mobile .logo { font-size: min(18vw, 96px); }
+    body.mobile .subtitle { font-size: 15px; padding: 0 18px; text-align: center; }
+    body.mobile #hud-keys { bottom: max(8px, env(safe-area-inset-bottom)); }
+    body.mobile #hud-jump-hint { font-size: 11px; }
+    body.mobile #hud-dist { top: 50px; font-size: 26px; } /* onder de pauze/stop-knoppen */
+    /* uitleg onderin verdwijnt na een paar seconden (vrij zicht op het stuur) */
+    body.mobile #hud-keys { animation: hintout 0.8s 8s forwards; }
+    @keyframes hintout { to { opacity: 0; visibility: hidden; } }
+    /* staand scherm: HUD kleiner en compacter */
+    @media (orientation: portrait) and (max-width: 700px) {
+      body.mobile #hud-speed b { font-size: 34px; }
+      body.mobile #hud-speed { font-size: 13px; }
+      body.mobile #hud-power { transform: scale(0.78); transform-origin: top left; }
+      body.mobile #hud-dist { font-size: 15px; top: 58px; left: auto; right: 12px; transform: none; }
+      body.mobile #hud-right { transform: scale(0.72); transform-origin: top right; top: 84px; right: 10px; }
+      body.mobile #screen-gameover h1 { font-size: 30px; }
+      body.mobile .go-row { font-size: 14px; }
+    }
   </style>
 </head>
 <body>
@@ -238,8 +279,16 @@
     <div id="screen-title" class="screen">
       <div class="logo">FIETS!</div>
       <div class="subtitle">Rij met het peloton mee, verdeel je krachten en kom als eerste over de streep</div>
-      <div class="blink">DRUK OP ENTER OM TE STARTEN</div>
-      <div class="controls">
+      <div class="blink d-only">DRUK OP ENTER OM TE STARTEN</div>
+      <div class="blink m-only">TIK OM TE STARTEN</div>
+      <div class="touch-help m-only">
+        <b>Sleep ↔</b> sturen<br>
+        <b>Sleep ↕</b> harder / zachter trappen<br>
+        <b>Verder omlaag op 0 W</b> remmen<br>
+        <b>Tik of schud</b> springen<br>
+        <small>Speelt staand en liggend</small>
+      </div>
+      <div class="controls d-only">
         <span class="keys"><span class="key">W</span><span class="key">S</span><span class="or">of</span><span class="key">I</span><span class="key">K</span></span>
         <span class="lbl">Harder / zachter trappen</span>
         <span class="keys"><span class="key">A</span><span class="key">D</span><span class="or">of</span><span class="key">J</span><span class="key">L</span></span>
@@ -259,7 +308,7 @@
         <span class="keys"><span class="key">ESC</span></span>
         <span class="lbl">Menu</span>
       </div>
-      <div class="tips">
+      <div class="tips d-only">
         <b>Stamina:</b> boven je basiswattage loopt hij leeg — is hij op, dan moet je even rustig trappen<br>
         <b>Uit de wind:</b> in het wiel van een ander kost hetzelfde tempo minder en komt je stamina terug
       </div>
@@ -268,10 +317,12 @@
     <div id="screen-select" class="screen hidden">
       <h1 id="select-title"></h1>
       <div id="select-cards"></div>
-      <div class="hint">◀ ▶ kiezen &nbsp;·&nbsp; ENTER bevestigen &nbsp;·&nbsp; ESC terug</div>
+      <div class="hint d-only">◀ ▶ kiezen &nbsp;·&nbsp; ENTER bevestigen &nbsp;·&nbsp; ESC terug</div>
+      <div class="tbtn-row m-only"><button class="tbtn" data-key="Escape">‹ TERUG</button><button class="tbtn main" data-key="Enter">KIES ›</button></div>
     </div>
 
     <div id="hud" class="hidden">
+      <div id="touch-ui" class="m-only"><button class="tbtn" data-key="KeyP">❚❚</button><button class="tbtn" data-key="Escape">✕ STOP</button></div>
       <div id="hud-speed"><b id="speed-num">0</b> km/u</div>
       <div id="hud-power">
         <div class="num"><b id="power-num">0</b> W</div>
@@ -289,7 +340,7 @@
         <div id="hud-best"></div>
         <div id="hud-standings"></div>
       </div>
-      <div id="hud-item">
+      <div id="hud-item" data-key="KeyF">
         <div id="item-box"><span id="item-icon"></span></div>
         <div id="item-hint">F = power-up</div>
         <div id="item-fx"></div>
@@ -306,7 +357,8 @@
     <div id="screen-gameover" class="screen hidden">
       <h1 id="go-title">CHUTE FINALE !</h1>
       <div id="go-stats"></div>
-      <div class="blink">ENTER = OPNIEUW &nbsp;·&nbsp; ESC = MENU</div>
+      <div class="blink d-only">ENTER = OPNIEUW &nbsp;·&nbsp; ESC = MENU</div>
+      <div class="tbtn-row m-only"><button class="tbtn main" data-key="Enter">OPNIEUW</button><button class="tbtn" data-key="Escape">MENU</button></div>
     </div>
   </div>
   <script type="module" src="/src/main.js"></script>

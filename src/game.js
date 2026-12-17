@@ -13,6 +13,7 @@ import { DustFX } from './fx.js';
 import { Peloton, poseRider, ROLL_SPEED } from './peloton.js';
 import { sfx } from './audio.js';
 import { FirstPersonCam, FP_FOV } from './fpCam.js';
+import { touch, IS_MOBILE, fitFov } from './touch.js';
 
 const GRAVITY = 22;
 const PEDAL_STROKE = 0.28; // s per halve crankomwenteling bij referentiesnelheid
@@ -135,6 +136,7 @@ export class Race {
     this.curZone = null;
     // Camerastandpunt (V): 0 = over de schouder, 1 = vlak achter/boven, 2 = ik.
     this.camMode = Math.min(2, Math.max(0, Number(localStorage.getItem('fiets.cam2')) || 0));
+    if (IS_MOBILE) this.camMode = 2; // telefoon: altijd de ik-camera
     this.best = Number(localStorage.getItem('fiets.best') || 0);
 
     this.camPos = new THREE.Vector3(
@@ -359,6 +361,13 @@ export class Race {
     // Peloton eerst: dan klopt de finishvolgorde als de speler deze frame binnenkomt.
     this.peloton.update(dt, this, this.phase === 'riding');
 
+    // Telefoon (touch.js): slepen = sturen/vermogen, tikken of schudden = springen.
+    const ti = touch.consume();
+    if (ti.jump && this.phase === 'riding') {
+      if (this.crashed || !this.grounded) this.jumpBuf = JUMP_BUFFER;
+      else this.jump();
+    }
+
     if (this.phase === 'riding' && !this.crashed) {
       // Vermogen: W/S verstellen het gekozen vermogen (de speler ziet alleen
       // wat er werkelijk getrapt wordt). Op 0 W nog steeds S = remmen; dan
@@ -366,7 +375,8 @@ export class Race {
       const down = this.held('down');
       if (this.held('up')) this.engine.adjust(TARGET_RATE * dt);
       if (down) this.engine.adjust(-TARGET_RATE_DOWN * dt);
-      const braking = down && this.engine.target <= 0;
+      if (ti.dW) this.engine.adjust(ti.dW);
+      const braking = (down || ti.brakeHold) && this.engine.target <= 0;
       if (braking && !this.braking && this.speed > 3) sfx.brake();
       this.braking = braking;
       // Uit de wind (draft van vorige frame): hogere staminadrempel.
@@ -390,7 +400,7 @@ export class Race {
       }
 
       // Sturen (+x = links). Bij lage snelheid stuur je minder snel opzij.
-      const steer = (this.held('left') ? 1 : 0) - (this.held('right') ? 1 : 0);
+      const steer = Math.max(-1, Math.min(1, (this.held('left') ? 1 : 0) - (this.held('right') ? 1 : 0) + ti.steer));
       const vxMax = STEER_SPEED * Math.min(1, 0.35 + this.speed / 10);
       this.vx += (steer * vxMax - this.vx) * Math.min(1, dt * 8);
       this.x += this.vx * dt;
@@ -604,7 +614,7 @@ export class Race {
     this.peloton.hideNearCamera(this.camera.position, fp ? 1.1 : 2.2);
     // Ratio-cap: tijdens de turbo-boost mag de FOV extra open (snelheidsgevoel),
     // maar niet onbeperkt.
-    this.camera.fov = (fp ? FP_FOV : 62) + Math.min(1.7, this.speed / REF_SPEED) * (fp ? 8 : 12);
+    this.camera.fov = fitFov(fp ? FP_FOV : 62, this.camera.aspect) + Math.min(1.7, this.speed / REF_SPEED) * (fp ? 8 : 12);
     this.camera.updateProjectionMatrix();
 
     // Zon-frustum blijft gecentreerd op de speler, meedeinend met h(z) en x(z)

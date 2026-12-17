@@ -11,6 +11,7 @@ import { Race } from './game.js';
 import { CxRace, CX_TRACK_DATA, fmtLap } from './cx/cxRace.js';
 import { TitleScene } from './titleScene.js';
 import { sfx } from './audio.js';
+import { touch, IS_MOBILE } from './touch.js';
 
 // Parcours-opties: index 0 = oneindig gegenereerd, daarna de vaste etappes en
 // als laatste de veldrit (cx/).
@@ -26,6 +27,47 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
+
+// ── Telefoon: touch-besturing (touch.js), knoppen en tikken ──
+// Knoppen met data-key sturen dezelfde toets als het toetsenbord, zodat
+// menu's en race maar één invoerpad hebben.
+let mobileReady = false;
+let wakeLock = null;
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* niet ondersteund */ }
+}
+// Eerste tik: geluid, schudden (iOS vraagt toestemming), volledig scherm en
+// scherm aan laten. Moet binnen een tik gebeuren.
+function unlockMobile() {
+  if (mobileReady) return;
+  mobileReady = true;
+  sfx.ensure();
+  touch.enableMotion();
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+  keepAwake();
+}
+if (IS_MOBILE) {
+  document.body.classList.add('mobile');
+  touch.attach(renderer.domElement);
+  document.getElementById('hud-jump-hint').textContent = 'sleep ↔ sturen · sleep ↕ vermogen · tik of schud = springen';
+  document.getElementById('item-hint').textContent = 'tik = power-up';
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && mobileReady) keepAwake();
+  });
+  // titelscherm: overal tikken = starten
+  renderer.domElement.addEventListener('pointerup', () => {
+    if (state !== 'title') return;
+    unlockMobile();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
+  });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-key]');
+  if (!b) return;
+  e.preventDefault();
+  unlockMobile();
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: b.dataset.key }));
+});
 
 const showroom = new Showroom(renderer);
 let race = null;

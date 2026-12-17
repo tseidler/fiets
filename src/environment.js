@@ -6,6 +6,7 @@ import { World, AMBIANCES } from './world.js';
 import { buildSky, PostFX } from './render.js';
 import { farHaze } from './envModels.js';
 import { disposeObject } from './models.js';
+import { IS_MOBILE } from './touch.js';
 
 export function pickWeighted(list, rng) {
   let total = 0;
@@ -38,7 +39,8 @@ export class Atmosphere {
     scene.add(new THREE.HemisphereLight(amb.hemiSky, amb.hemiGnd, amb.hemiI * 0.35));
     this.sun = new THREE.DirectionalLight(amb.sun, amb.sunI * 1.15);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    const sm = IS_MOBILE ? 2048 : 4096; // telefoon: kleinere schaduwkaart
+    this.sun.shadow.mapSize.set(sm, sm);
     this.sun.shadow.bias = -0.0002;
     this.sun.shadow.normalBias = 0.04;
     // Groot schaduwfrustum, naar voren geschoven (achter de camera hoeft
