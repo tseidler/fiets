@@ -17,6 +17,8 @@ import { FirstPersonCam, FP_FOV } from '../fpCam.js';
 import { sfx } from '../audio.js';
 import { Snowfall } from './snowfall.js';
 import { touch, IS_MOBILE, fitFov } from '../touch.js';
+import { CrowdAudio } from './crowdAudio.js';
+import { Announcer } from './announcer.js';
 
 const LAPS = Math.max(1, Math.min(9, Number(new URLSearchParams(location.search).get('laps')) || 2));
 const REF_SPEED = 14;
@@ -59,6 +61,13 @@ export class CxRace {
     this.post = this.atmo.post;
     this.world = new CxWorld(this.scene, this.track, { snow: this.snow, lite: IS_MOBILE });
     this.snowfall = this.snow ? new Snowfall(this.scene) : null;
+    // Geluid: publiek (gesynthetiseerd) en de speaker (spraaksynthese).
+    this.crowd = new CrowdAudio(sfx);
+    this.speaker = new Announcer();
+    this._place = 0;
+    this._leader = null;
+    this._wasSand = false;
+    this._reportT = 30;
     this.dust = new DustFX(this.scene);
     this.field = new CxField(this.scene, this.track, char, rng.fork(4), LAPS);
     const st = this.field.playerStart;
@@ -114,11 +123,16 @@ export class CxRace {
 
   // Gebeurtenissen van de speler (cxRider.js): geluid, toasts, flits.
   onRiderEvent(type, data) {
+    const name = this.char.name;
     if (type === 'foot') {
       this.toast('VOET AAN DE GROND !', 1200);
       sfx.land();
+      this.crowd.ooh(0.5);
+      this.speaker.say(`${name} moet de voet aan de grond zetten.`, 1);
     } else if (type === 'crash') {
       sfx.crash();
+      this.crowd.ooh(0.95);
+      this.speaker.say(`Oei! ${name} gaat tegen de grond!`, 2);
       this.toast(data, 1600);
       this.hud.flash.classList.add('on');
       setTimeout(() => this.hud.flash.classList.remove('on'), 350);
@@ -140,7 +154,14 @@ export class CxRace {
     if (e.code === 'Space') e.preventDefault();
     if (e.repeat) return;
     if (e.code === 'Escape') { this.cb.onQuit(); return; }
-    if (e.code === 'KeyP') { this.paused = !this.paused; this.toast(this.paused ? 'PAUZE' : 'Verder!', 900); return; }
+    if (e.code === 'KeyP') {
+      this.paused = !this.paused;
+      this.crowd.update(0, 0, 0, this.paused);
+      if (this.paused) this.speaker.stop();
+      this.toast(this.paused ? 'PAUZE' : 'Verder!', 900);
+      return;
+    }
+    if (e.code === 'KeyM') { this.toast(this.speaker.toggle() ? 'Speaker: AAN' : 'Speaker: UIT', 900); return; }
     if (e.code === 'KeyQ') {
       const q = this.post.toggleQuality();
       this.toast(q === 'hoog' ? 'Beeld: HOOG' : 'Beeld: LAAG', 900);
@@ -195,6 +216,8 @@ export class CxRace {
         c.classList.add('hidden');
         this.phase = 'riding';
         this.raceStart = this.time;
+        this.crowd.cheer(0.85);
+        this.speaker.say(`En ze zijn vertrokken in ${this.snow ? 'een besneeuwd ' : ''}Zonhoven!`, 2);
       }
     }
     const riding = this.phase === 'riding';
@@ -222,6 +245,13 @@ export class CxRace {
       if (pl.lap > LAPS) { this.finish(); return; }
       if (pl.lap > 1) sfx.fanfare();
       this.toast(pl.lap === LAPS ? 'LAATSTE RONDE ! 🔔' : `RONDE ${pl.lap}`, 1600);
+      if (pl.lap === LAPS && LAPS > 1) {
+        this.crowd.cheer(0.9);
+        this.speaker.say('Laatste ronde! De bel klinkt in Zonhoven!', 2);
+      } else if (pl.lap > 1) {
+        this.crowd.burst(0.5, 3);
+        this.speaker.say(`Ronde ${pl.lap}. ${this.char.name} rijdt op plaats ${this._place || 1}.`, 1);
+      }
     }
     pl.pose(dt);
     pl.place(dt);
@@ -234,6 +264,46 @@ export class CxRace {
     this.post.tick(dt);
     this.dust.update(dt);
     this.updateHud();
+    this.updateSound(dt, p);
+  }
+
+  // Publieksgeluid: niveau uit de plek (kuil, start/finish, brug: druk;
+  // bos: rustiger) en de spanning; gebeurtenissen geven een golf.
+  updateSound(dt, p) {
+    const pl = this.player;
+    const t = this.track;
+    const k = t.idx(pl.s);
+    const zone = this.world.isCrowdZone(k);
+    const sand = t.S[k] === 2;
+    let lvl = sand ? 1 : zone ? 0.8 : 0.42;
+    let clap = zone ? 0.08 : 0.02;
+    const lastLap = pl.lap === LAPS;
+    if (lastLap) lvl += 0.1;
+    if (this._place === 1) lvl += 0.05;
+    // sprint naar de streep in de laatste ronde: applaus zwelt aan
+    if (lastLap && pl.s > t.L - 250) clap = Math.max(clap, 0.3 + 0.6 * (1 - (t.L - pl.s) / 250));
+    if (this.snow) lvl *= 0.9;
+    this.crowd.update(dt, Math.min(1, lvl), clap, this.paused);
+    this.speaker.update(dt);
+    if (this.phase !== 'riding') return;
+    // De kuil in: golf van gejuich.
+    if (sand && !this._wasSand && p.grade < -0.05) {
+      this.crowd.cheer(0.7);
+      this.speaker.say(`Daar gaat ${this.char.name} de kuil in!`, 0);
+    }
+    this._wasSand = sand;
+    // Af en toe een tussenstand van de speaker.
+    this._reportT -= dt;
+    if (this._reportT <= 0) {
+      this._reportT = 32 + Math.random() * 10;
+      const rows = this.field.standings(pl);
+      const me = rows.indexOf(pl);
+      if (me === 0 && rows[1]) {
+        this.speaker.say(`${this.char.name} rijdt op kop, met ${Math.round(pl.progress - rows[1].progress)} meter voorsprong op ${rows[1].name}.`, 0);
+      } else if (me > 0) {
+        this.speaker.say(`${this.char.name} rijdt op plaats ${me + 1}, op ${Math.round(rows[0].progress - pl.progress)} meter van ${rows[0].name}.`, 0);
+      }
+    }
   }
 
   updateCamera(dt, p) {
@@ -335,6 +405,24 @@ export class CxRace {
   updateStandings() {
     const rows = this.field.standings(this.player);
     const pl = this.player;
+    if (this.phase === 'riding') {
+      const place = rows.indexOf(pl) + 1;
+      if (this._place && place < this._place) this.crowd.cheer(place === 1 ? 0.75 : 0.4);
+      if (place === 1 && this._place > 1) this.speaker.say(`${this.char.name} neemt de leiding!`, 1);
+      const leader = rows[0];
+      if (leader !== pl && this._leader && leader !== this._leader && this._leader !== pl) {
+        this.speaker.say(`${leader.name} rijdt nu op kop.`, 0);
+      }
+      // een tegenstander wint voor de speler binnenkomt
+      const firstIn = this.field.finishOrder[0];
+      if (firstIn && firstIn !== pl && !this._winnerCalled) {
+        this._winnerCalled = true;
+        this.crowd.cheer(1);
+        this.speaker.say(`${firstIn.name} wint in Zonhoven!`, 2);
+      }
+      this._place = place;
+      this._leader = leader;
+    }
     let html = '';
     rows.forEach((r, i) => {
       const me = r === pl;
@@ -355,6 +443,8 @@ export class CxRace {
     const pl = this.player;
     this.field.finishOrder.push(pl);
     const place = this.field.finishOrder.length;
+    this.crowd.finale();
+    this.speaker.say(place === 1 ? `${this.char.name} wint in Zonhoven! Wat een renner!` : `${this.char.name} komt als ${place}e over de streep.`, 2);
     const total = pl.lapTimes.reduce((a, b) => a + b, 0);
     const bestTime = Number(localStorage.getItem(BEST_TIME_KEY + this.recKey) || 0);
     const newBest = !bestTime || total < bestTime;
@@ -400,6 +490,8 @@ export class CxRace {
     this.hud.corner.classList.add('hidden');
     this.hud.hearts.style.display = '';
     this.hud.item.style.display = '';
+    this.crowd.dispose();
+    this.speaker.stop();
     this.atmo.dispose();
   }
 }
