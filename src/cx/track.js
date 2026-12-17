@@ -14,22 +14,29 @@
 export const SURF = {
   // roll: rolweerstand × bike.crr (bovenop de fietsfactor, zie rollMul);
   // grip: maximale zijwaartse versnelling in een bocht (m/s²).
-  // Afgesteld op ~300 W: aarde ~30, gras ~24, diep zand ~11 km/u.
-  dirt: { id: 'dirt', roll: 3.5, grip: 8.5, rough: true },
+  // Afgesteld op ~300 W: asfalt ~40, gras ~24, diep zand ~11 km/u.
+  asphalt: { id: 'asphalt', roll: 1.8, grip: 9.5, rough: false },
   grass: { id: 'grass', roll: 5.5, grip: 7, rough: true },
   sand: { id: 'sand', roll: 15, grip: 4.5, rough: true },
 };
-const SURF_LIST = [SURF.dirt, SURF.grass, SURF.sand];
+// Index = waarde in S[]: 0 asfalt (start/finish), 1 gras, 2 zand.
+const SURF_LIST = [SURF.asphalt, SURF.grass, SURF.sand];
 
 export const BRIDGE_CLEAR = 3.3; // m dek boven de onderste baan
 const BRIDGE_RAMP = 28; // m oprit aan elke kant (begint vóór de GPS-bult van de brug)
 const BRIDGE_DECK = 5; // m half dek
-const W_DEFAULT = 4.6; // baanbreedte (m)
-const W_START = 7.5; // start/finishstrook
-const W_BRIDGE = 3.2;
-const W_MIN = 2.2; // smalste baan (naast een andere baan)
-const LANE_GAP = 0.3; // m tussen twee naburige banen (het lint)
+const W_DEFAULT = 6; // baanbreedte (m): ruimte om naast elkaar te rijden
+const W_START = 9; // start/finish op asfalt
+const W_PIT = 6.5; // in de zandkuil
+const W_BRIDGE = 3.4;
+const W_MIN = 3.5; // smalste baan (als banen niet ver genoeg uit elkaar kunnen)
+const START_LEN = 150; // m asfalt aan elke kant van de streep
+const LANE_GAP = 0.4; // m tussen twee naburige banen (het lint)
 const LANE_SKIP = 25; // m langs de ronde: dichterbij is dezelfde baan
+// Banen uit elkaar duwen (zigzag, heen-en-terug) zodat ze de volle breedte
+// krijgen: zoveel rondes, verschuiving uitgesmeerd over ±SEP_SMOOTH m.
+const SEP_ITER = 60;
+const SEP_SMOOTH = 8;
 // Zandkuil (kaart-x/y in m): alles binnen PIT_R van het midden is zand.
 const PIT_C = [-50, 135];
 const PIT_R = 64;
@@ -107,6 +114,7 @@ export class CxTrack {
       this.bridge = b;
     }
     this.H = H;
+    this.separateLanes();
 
     // Koers (eenheidsraaklijn), helling, kromming (+ = bocht naar links).
     const TX = new Float32Array(N), TZ = new Float32Array(N), YAW = new Float32Array(N);
@@ -138,18 +146,93 @@ export class CxTrack {
     const near = this.laneGap();
     for (let k = 0; k < N; k++) {
       const s = k * this.step;
-      // Start/finish: brede strook rond s=0 (rechte stuk), vloeiend.
-      const dStart = Math.min(s, L0 - s);
-      let w = W_DEFAULT + (W_START - W_DEFAULT) * (1 - smoothstep(110, 150, dStart));
-      const kx = X[k] - PIT_C[0], ky = -Z[k] - PIT_C[1];
-      const inPit = Math.hypot(kx, ky) < PIT_R;
-      if (inPit) w = Math.max(w, 5);
+      let w = this.targetWidth(k);
       if (this.onBridge(s)) w = W_BRIDGE;
       else w = Math.min(w, Math.max(W_MIN, near[k] - LANE_GAP));
       W[k] = w;
-      S[k] = inPit ? 2 : dStart < 150 ? 0 : 1;
+      S[k] = this.inPit(k) ? 2 : Math.min(s, L0 - s) < START_LEN ? 0 : 1;
     }
     Object.assign(this, { TX, TZ, YAW, G, K: K2, W, S });
+  }
+
+  inPit(k) {
+    return Math.hypot(this.X[k] - PIT_C[0], -this.Z[k] - PIT_C[1]) < PIT_R;
+  }
+
+  // Gewenste breedte op monster k: asfalt rond de streep (vloeiend naar
+  // de gewone breedte), iets breder in de kuil.
+  targetWidth(k) {
+    const s = k * this.step;
+    const dStart = Math.min(s, this.L - s);
+    let w = W_DEFAULT + (W_START - W_DEFAULT) * (1 - smoothstep(START_LEN - 40, START_LEN, dStart));
+    if (this.inPit(k)) w = Math.max(w, W_PIT);
+    return w;
+  }
+
+  // Banen die dichter bij elkaar liggen dan hun halve breedtes + het lint
+  // worden stap voor stap uit elkaar geduwd. De verschuiving wordt langs de
+  // ronde uitgesmeerd (bochten blijven vloeiend) en de brugkruising telt
+  // niet mee (die banen liggen boven elkaar). Verschuift de GPS-lijn op de
+  // zigzaggen een meter of twee: binnen de meetfout, maar wel 6 m baan.
+  separateLanes() {
+    const { N, X, Z } = this;
+    const skip = Math.round(LANE_SKIP / this.step);
+    const b = this.bridge;
+    const nearB = (s, c, r) => Math.abs(this.wrap(s - c + this.L / 2) - this.L / 2) < r;
+    const crossing = (k, m) => b && ((nearB(k * this.step, b.center, 40) && nearB(m * this.step, b.under, 40)) ||
+      (nearB(m * this.step, b.center, 40) && nearB(k * this.step, b.under, 40)));
+    const tw = new Float32Array(N);
+    for (let k = 0; k < N; k++) tw[k] = this.targetWidth(k);
+    const DX = new Float32Array(N), DZ = new Float32Array(N), T = new Float32Array(N);
+    const C = 8;
+    for (let it = 0; it < SEP_ITER; it++) {
+      const grid = new Map();
+      const key = (i, j) => i * 100003 + j;
+      for (let k = 0; k < N; k++) {
+        const kk = key(Math.floor(X[k] / C), Math.floor(Z[k] / C));
+        if (!grid.has(kk)) grid.set(kk, []);
+        grid.get(kk).push(k);
+      }
+      DX.fill(0);
+      DZ.fill(0);
+      let worst = 0;
+      for (let k = 0; k < N; k++) {
+        const ci = Math.floor(X[k] / C), cj = Math.floor(Z[k] / C);
+        for (let di = -1; di <= 1; di++) {
+          for (let dj = -1; dj <= 1; dj++) {
+            for (const m of grid.get(key(ci + di, cj + dj)) ?? []) {
+              const dk = Math.abs(m - k);
+              if (Math.min(dk, N - dk) < skip || crossing(k, m)) continue;
+              const dx = X[k] - X[m], dz = Z[k] - Z[m];
+              const d = Math.hypot(dx, dz) || 1e-3;
+              const need = (tw[k] + tw[m]) / 2 + LANE_GAP;
+              if (d >= need) continue;
+              worst = Math.max(worst, need - d);
+              const push = (need - d) * 0.25;
+              DX[k] += (dx / d) * push;
+              DZ[k] += (dz / d) * push;
+            }
+          }
+        }
+      }
+      if (worst < 0.05) break;
+      // uitsmeren langs de ronde (2× boxfilter) en toepassen
+      for (const D of [DX, DZ]) {
+        for (let pass = 0; pass < 2; pass++) {
+          let sum = 0;
+          for (let j = -SEP_SMOOTH; j <= SEP_SMOOTH; j++) sum += D[(j + N) % N];
+          for (let k = 0; k < N; k++) {
+            T[k] = sum / (2 * SEP_SMOOTH + 1);
+            sum += D[(k + SEP_SMOOTH + 1) % N] - D[(k - SEP_SMOOTH + N) % N];
+          }
+          D.set(T);
+        }
+      }
+      for (let k = 0; k < N; k++) {
+        X[k] += DX[k] * 2.5;
+        Z[k] += DZ[k] * 2.5;
+      }
+    }
   }
 
   // Per monster: afstand (m) tot de dichtstbijzijnde andere baan (Infinity als

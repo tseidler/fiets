@@ -22,6 +22,7 @@ const CONFIG = {
       iridescence: 0.8, iridescenceIOR: 1.5, iridescenceThicknessRange: [250, 520],
     },
   },
+  cx: { paint: { roughness: 0.24, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 } },
   tt: { paint: { roughness: 0.45, metalness: 0.15, clearcoat: 0.5, clearcoatRoughness: 0.35 } },
   hardtail: {
     paint: {

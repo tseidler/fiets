@@ -9,7 +9,10 @@
 import * as THREE from 'three';
 import { tex } from '../groundMaterial.js';
 import { decorTemplates, windUniforms } from '../envModels.js';
+import { buildModelBike } from '../bikeModels.js';
+import { BIKES } from '../data.js';
 import { PIT } from './track.js';
+import { makeFoodTrailer, makeInflatable, makeLedArch, makeGazebo, makeFeatherFlag, makeBikeStand, makeWasher } from './cxProps.js';
 
 const CELL = 1.5; // m rasterafstand van het terrein
 const MARGIN = 80; // m terrein rond de baan
@@ -20,6 +23,17 @@ const LANE_SKIP = 25; // m: monsters dichterbij langs de ronde zijn dezelfde baa
 const TREE_SPACING = 9;
 const TREE_TILE = 60; // m tegels voor bomen (zichtbaarheid op afstand)
 const TREE_VIEW = 170; // m: verdere tegels uit
+// Publiek: voorste rij echte toeschouwers (tegels, op afstand uit), daarachter
+// rijen lichte figuren (één InstancedMesh per onderdeel, ~70 driehoeken).
+const FAN_TILE = 50, FAN_VIEW = 95;
+const FRONT_STEP = 1.0; // m tussen toeschouwers in de voorste rij
+const CROWD_STEP = 1.0; // m tussen figuren in de rijen erachter
+const ROW_GAP = 0.7; // m tussen rijen
+const ROWS = 3, ROWS_ZONE = 7; // rijen achter de voorste rij (zones: kuil, start, brug)
+// Jassen in de winter: vooral donker, af en toe fel.
+const JACKETS = [0x1f2430, 0x2b2f3a, 0x33363d, 0x1d3557, 0x3a3f4b, 0x4a4e57, 0x5b2a2a, 0x23395d, 0x2f4f3a,
+  0x6b6f78, 0xc0392b, 0xe67e22, 0xf1c40f, 0x2e86de, 0x27ae60, 0xffffff, 0x8e44ad, 0xd35400];
+const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 // Verzonnen sponsors op de doekhekken (geen echte merken).
 const BANNER_TEXTS = ['FIETS!', 'DE KUIL', 'FRITUUR JOS', 'ALLEZ ALLEZ', 'ZONHOVEN', 'VELO-PLUS', 'TOUR DE TERRY', 'BAKKERIJ MIA'];
 
@@ -72,8 +86,11 @@ class TrackIndex {
   }
 }
 
-// Grond: gras zoals het gewone maaiveld (groundMaterial.js), met twee maskers
-// als vertex-attributen: aTrack (uitgereden baan: aarde) en aSand (de kuil).
+// Grond: gras zoals het gewone maaiveld (groundMaterial.js), met maskers als
+// vertex-attributen: aTrack (uitgereden baan: aarde), aSand (de kuil), aAsph
+// (asfalt rond start/finish) en aLat (m zijwaarts van de baanas, voor de
+// bandensporen). Het zandprofiel (kluiten en sporen) zit alleen in de
+// belichting (bump op de normaal): je voelt het niet en de camera blijft rustig.
 function cxGroundMaterial() {
   const mat = new THREE.MeshStandardMaterial({
     map: tex('gras_albedo.jpg', true, 2),
@@ -85,21 +102,32 @@ function cxGroundMaterial() {
   const uni = {
     tDry: { value: tex('gras_droog_albedo.jpg', true) },
     tDirt: { value: tex('aarde_albedo.jpg', true) },
+    tAsph: { value: tex('asfalt_albedo.jpg', true) },
     tMacro: { value: tex('blad_ruis_albedo.jpg', false) },
   };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aTrack; attribute float aSand;
-        varying float vTrack; varying float vSand; varying vec3 vGWP;`)
+        attribute float aTrack; attribute float aSand; attribute float aAsph; attribute float aLat;
+        varying float vTrack; varying float vSand; varying float vAsph; varying float vLat; varying vec3 vGWP;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         vGWP = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vTrack = aTrack; vSand = aSand;`);
+        vTrack = aTrack; vSand = aSand; vAsph = aAsph; vLat = aLat;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying float vTrack; varying float vSand; varying vec3 vGWP;
-        uniform sampler2D tDry, tDirt, tMacro;`)
+        varying float vTrack; varying float vSand; varying float vAsph; varying float vLat; varying vec3 vGWP;
+        uniform sampler2D tDry, tDirt, tAsph, tMacro;
+        // zelfde als perturbNormalArb van three (bumpmap), voor een berekende hoogte
+        vec3 cxBump(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
+          vec3 vSigmaX = normalize(dFdx(surf_pos.xyz));
+          vec3 vSigmaY = normalize(dFdy(surf_pos.xyz));
+          vec3 R1 = cross(vSigmaY, surf_norm);
+          vec3 R2 = cross(surf_norm, vSigmaX);
+          float fDet = dot(vSigmaX, R1) * faceDirection;
+          vec3 vGrad = sign(fDet) * (dHdxy.x * R1 + dHdxy.y * R2);
+          return normalize(abs(fDet) * surf_norm - vGrad);
+        }`)
       .replace('#include <map_fragment>', `
         vec4 gA = texture2D(map, vMapUv);
         vec4 gB = texture2D(tDry, vGWP.xz / 4.6);
@@ -118,11 +146,30 @@ function cxGroundMaterial() {
         vec3 sand = vec3(0.86, 0.73, 0.52) * (0.62 + 0.75 * lum) * ripple;
         sand = mix(sand, sand * vec3(0.78, 0.74, 0.7), tr * 0.6);
         float sd = smoothstep(0.2, 0.8, vSand + (mMid - 0.5) * 0.5);
+        // Zandprofiel: kluiten overal in het zand, op de baan diepe
+        // bandensporen langs de rijrichting (licht slingerend).
+        float clump = texture2D(tMacro, vGWP.xz / 0.9).r * 0.6 + texture2D(tMacro, vGWP.xz / 0.33 + 0.5).r * 0.4;
+        float wob = (texture2D(tMacro, vGWP.xz / 11.0).r - 0.5) * 0.9;
+        float ruts = 0.0;
+        for (int i = 0; i < 5; i++) {
+          float c = -1.6 + float(i) * 0.8 + wob * (0.6 + 0.2 * float(i));
+          ruts += exp(-pow((vLat - c) / 0.16, 2.0));
+        }
+        ruts = min(ruts, 1.0) * tr;
+        float cxH = sd * (clump * (1.0 - 0.5 * tr) - ruts * 0.9);
         col = mix(col, sand, sd);
+        col *= 1.0 - sd * (ruts * 0.22 + (0.5 - clump) * 0.18);
+        // asfalt rond start/finish
+        float asp = smoothstep(0.2, 0.8, vAsph);
+        vec3 asphCol = texture2D(tAsph, vGWP.xz / 4.0).rgb * (0.85 + 0.25 * mMid);
+        col = mix(col, asphCol, asp);
         col *= 0.88 + 0.24 * mBig;
         diffuseColor.rgb *= col;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = cxBump(-vViewPosition, normal, vec2(dFdx(cxH), dFdy(cxH)) * 0.9, faceDirection);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.95, sd);`);
+        roughnessFactor = mix(roughnessFactor, 0.95, sd);
+        roughnessFactor = mix(roughnessFactor, 0.8, smoothstep(0.2, 0.8, vAsph));`);
   };
   mat.customProgramCacheKey = () => 'cx-ground';
   return mat;
@@ -209,12 +256,54 @@ export class CxWorld {
     const notBridge = (k) => !(b && track.onBridge(k * track.step));
     this.fine = new TrackIndex(track, 6, notBridge); // baan zonder brugopritten
     this.all = new TrackIndex(track, 6); // inclusief brug (voor bomen en linten)
+    this.blockers = []; // {x, z, r}: hier geen publiek of bomen (kraampjes, post)
     this.buildTerrain();
     this.buildEdges();
+    this.buildPitArea();
+    this.buildFood();
+    this.buildInflatables();
     this.buildCrowd();
     this.buildForest();
     if (b) this.buildBridge();
     this.buildFinish();
+  }
+
+  blocked(x, z, m = 0) {
+    for (const b of this.blockers) if (Math.hypot(x - b.x, z - b.z) < b.r + m) return true;
+    return false;
+  }
+
+  // Afstand tot de dichtstbijzijnde baan (incl. brug) en dat monster.
+  nearestTrack(x, z, r = 30) {
+    const t = this.track;
+    let dmin = Infinity, kmin = -1;
+    this.all.each(x, z, r, (k) => {
+      const d = Math.hypot(t.X[k] - x, t.Z[k] - z);
+      if (d < dmin) { dmin = d; kmin = k; }
+    });
+    return { d: dmin, k: kmin };
+  }
+
+  // Vrije plek voor een object met straal r: ver genoeg van elke baan (rand
+  // + marge), niet op een ander object en niet te scheef.
+  freeSpot(x, z, r, margin = 1.5) {
+    const n = this.nearestTrack(x, z, r + 15);
+    if (n.k >= 0 && n.d < this.track.W[n.k] / 2 + r + margin) return false;
+    if (this.blocked(x, z, r)) return false;
+    let lo = Infinity, hi = -Infinity;
+    for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+      const h = this.groundAt(x + dx, z + dz);
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    return hi - lo < r * 0.35;
+  }
+
+  // Zet een object op de grond, met de voorkant (+z) naar (fx, fz).
+  placeFacing(obj, x, z, fx, fz, sink = 0.05) {
+    obj.position.set(x, this.groundAt(x, z) - sink, z);
+    obj.rotation.y = Math.atan2(fx - x, fz - z);
+    this.scene.add(obj);
   }
 
   // ---------------------------------------------------------------- terrein
@@ -235,6 +324,8 @@ export class CxWorld {
     const H = new Float32Array(nx * nz);
     const aTrack = new Float32Array(nx * nz);
     const aSand = new Float32Array(nx * nz);
+    const aAsph = new Float32Array(nx * nz);
+    const aLat = new Float32Array(nx * nz);
     // Grof raster (elke 3 m) voor de weging, fijn (1 m) voor de baan zelf.
     const coarse = new TrackIndex(t, 15, (k) => k % 3 === 0 && !(t.bridge && t.onBridge(k * t.step)));
     const R2 = IDW_R * IDW_R;
@@ -263,6 +354,9 @@ export class CxWorld {
           const hw = t.W[kmin] / 2;
           h += (t.H[kmin] - h) * smoothstep(hw + 2.5, hw + 0.2, dmin);
           aTrack[v] = smoothstep(hw + 0.35, hw - 0.2, dmin);
+          if (t.S[kmin] === 0) aAsph[v] = smoothstep(hw + 0.15, hw - 0.15, dmin);
+          // links = (tz, −tx): zijwaartse positie t.o.v. de baanas
+          aLat[v] = (x - t.X[kmin]) * t.TZ[kmin] - (z - t.Z[kmin]) * t.TX[kmin];
         }
         H[v] = h;
         const dp = Math.hypot(x - PIT.x, z - PIT.z);
@@ -294,6 +388,8 @@ export class CxWorld {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setAttribute('aTrack', new THREE.BufferAttribute(aTrack, 1));
     geo.setAttribute('aSand', new THREE.BufferAttribute(aSand, 1));
+    geo.setAttribute('aAsph', new THREE.BufferAttribute(aAsph, 1));
+    geo.setAttribute('aLat', new THREE.BufferAttribute(aLat, 1));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, cxGroundMaterial());
@@ -398,37 +494,147 @@ export class CxWorld {
   }
 
   // ---------------------------------------------------------------- publiek
+  // Langs de hele baan staat het vol: vooraan echte toeschouwers (tegels,
+  // update() zet verre tegels uit), daarachter rijen lichte figuren. In de
+  // kuil, bij start/finish en rond de brug staan veel meer rijen.
   buildCrowd() {
-    const specs = decorTemplates('spectators_lo');
-    if (!specs.length) return;
     const t = this.track, R = this.rand;
-    const out = [], p = {}, c = {};
+    const specs = decorTemplates('spectators_lo');
+    const front = new Map(); // tegel → plaatsingen
+    const back = []; // {x, y, z, rot, scale, jacket, skin, up, hat}
+    const p = {}, c = {};
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3();
     for (const side of [1, -1]) {
-      for (let k = 0; k < t.N; k += 2) {
-        if (!this.isCrowdZone(k) || t.onBridge(k * t.step)) continue;
-        const rows = t.S[k] === 2 ? 3 : 2;
-        for (let r = 0; r < rows; r++) {
-          if (R() < 0.18) continue; // gaten in de haag
-          const s = (k + R() * 1.6) * t.step;
-          const lat = side * (t.W[k] / 2 + 0.85 + r * 0.95 + R() * 0.3);
-          t.toWorld(s, lat, p);
-          if (this.inOtherLane(p.x, p.z, k, 0.7)) continue;
-          t.toWorld(s, 0, c);
-          let tpl = specs[Math.floor(R() * specs.length)];
-          if (/duivel|banaan/.test(tpl.name) && R() < 0.75) tpl = specs[Math.floor(R() * specs.length)];
-          // model kijkt naar +x: draai die kant naar de baan
-          const dx = c.x - p.x, dz = c.z - p.z;
-          e.set(0, Math.atan2(-dz, dx) + (R() - 0.5) * 0.7, 0);
-          q.setFromEuler(e);
-          const s1 = 0.93 + R() * 0.12;
-          sc.set(s1, s1, s1);
-          m.compose(new THREE.Vector3(p.x, this.groundAt(p.x, p.z), p.z), q, sc);
-          out.push({ tpl, matrix: m.clone() });
+      for (let k = 0; k < t.N; k++) {
+        if (t.onBridge(k * t.step)) continue;
+        const zone = this.isCrowdZone(k);
+        const s0 = k * t.step;
+        const base = t.W[k] / 2 + 0.85;
+        // voorste rij: om de FRONT_STEP m
+        if (specs.length && k % FRONT_STEP === 0 && R() > 0.08) {
+          const s = s0 + R() * 0.6;
+          t.toWorld(s, side * (base + R() * 0.25), p);
+          if (!this.inOtherLane(p.x, p.z, k, 0.7) && !this.blocked(p.x, p.z)) {
+            t.toWorld(s, 0, c);
+            let tpl = specs[Math.floor(R() * specs.length)];
+            if (/duivel|banaan/.test(tpl.name) && R() < 0.75) tpl = specs[Math.floor(R() * specs.length)];
+            e.set(0, Math.atan2(-(c.z - p.z), c.x - p.x) + (R() - 0.5) * 0.7, 0);
+            q.setFromEuler(e);
+            const s1 = 0.93 + R() * 0.12;
+            sc.set(s1, s1, s1);
+            m.compose(new THREE.Vector3(p.x, this.groundAt(p.x, p.z), p.z), q, sc);
+            const key = `${Math.floor(p.x / FAN_TILE)},${Math.floor(p.z / FAN_TILE)}`;
+            if (!front.has(key)) front.set(key, []);
+            front.get(key).push({ tpl, matrix: m.clone() });
+          }
+        }
+        // rijen erachter: om de CROWD_STEP m
+        const rows = zone ? ROWS_ZONE : ROWS;
+        for (let f = 0; f < 1; f += CROWD_STEP) {
+          for (let r = 1; r <= rows; r++) {
+            if (R() < 0.12) continue;
+            const s = s0 + f + R() * 0.3;
+            const lat = side * (base + r * ROW_GAP + (R() - 0.5) * 0.3);
+            t.toWorld(s, lat, p);
+            if (this.inOtherLane(p.x, p.z, k, 0.8) || this.blocked(p.x, p.z)) continue;
+            t.toWorld(s, 0, c);
+            back.push({
+              x: p.x, y: this.groundAt(p.x, p.z), z: p.z,
+              rot: Math.atan2(c.x - p.x, c.z - p.z) + (R() - 0.5) * 0.6,
+              scale: 0.92 + R() * 0.16,
+              jacket: JACKETS[Math.floor(R() * JACKETS.length)],
+              skin: SKINS[Math.floor(R() * SKINS.length)],
+              up: R() < (zone ? 0.3 : 0.15), // juichen met de armen omhoog
+              hat: R() < 0.45,
+            });
+          }
         }
       }
     }
-    this.scene.add(instance(out, { shadow: false }));
+    this.fanTiles = [];
+    for (const [key, list] of front) {
+      const [i, j] = key.split(',').map(Number);
+      const g = instance(list, { shadow: false });
+      g.userData.center = new THREE.Vector3((i + 0.5) * FAN_TILE, 0, (j + 0.5) * FAN_TILE);
+      this.scene.add(g);
+      this.fanTiles.push(g);
+    }
+    for (const q2 of this.queues ?? []) back.push(...q2);
+    this.addLowCrowd(back);
+  }
+
+  // Lichte figuren (benen, jas, armen, hoofd, muts) als InstancedMeshes; de
+  // figuur kijkt naar +z (zie rot in buildCrowd: richting de baan).
+  addLowCrowd(list) {
+    if (!list.length) return;
+    const box = (w, h, d, x, y, z, rx = 0) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      if (rx) g.rotateX(rx);
+      g.translate(x, y, z);
+      return g;
+    };
+    const tint = (g, hex) => {
+      const col = new THREE.Color(hex);
+      const n = g.attributes.position.count;
+      const a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      return g;
+    };
+    const merge = (geos) => {
+      const ng = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+      const out = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) {
+        if (!ng[0].attributes[name]) continue;
+        const arrs = ng.map((g) => g.attributes[name].array);
+        const len = arrs.reduce((a, b) => a + b.length, 0);
+        const buf = new Float32Array(len);
+        let o = 0;
+        for (const a of arrs) { buf.set(a, o); o += a.length; }
+        out.setAttribute(name, new THREE.BufferAttribute(buf, 3));
+      }
+      return out;
+    };
+    // jas (torso) + armen: kleur per figuur (instanceColor)
+    const torso = new THREE.CylinderGeometry(0.19, 0.22, 0.66, 6);
+    torso.translate(0, 1.16, 0);
+    const jacketDown = merge([torso, box(0.09, 0.56, 0.1, 0.25, 1.15, 0, 0.08), box(0.09, 0.56, 0.1, -0.25, 1.15, 0, 0.08)]);
+    const t2 = torso.clone();
+    const jacketUp = merge([t2, box(0.09, 0.6, 0.1, 0.24, 1.72, 0.02), box(0.09, 0.6, 0.1, -0.24, 1.72, 0.02)]);
+    // benen (donker) + hoofd (huid): vaste kleuren, huid per figuur via 2e mesh
+    const legs = merge([tint(box(0.14, 0.84, 0.16, 0.09, 0.42, 0), 0x22252c), tint(box(0.14, 0.84, 0.16, -0.09, 0.42, 0), 0x22252c)]);
+    const headGeo = new THREE.IcosahedronGeometry(0.115, 0);
+    headGeo.translate(0, 1.62, 0);
+    const head = merge([headGeo]);
+    const hatGeo = new THREE.SphereGeometry(0.12, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2);
+    hatGeo.translate(0, 1.66, 0);
+    const hat = merge([hatGeo]);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, vertexColors: false });
+    const matV = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), v = new THREE.Vector3();
+    const col = new THREE.Color();
+    const make = (geo, material, items, colorOf) => {
+      if (!items.length) return;
+      const im = new THREE.InstancedMesh(geo, material, items.length);
+      items.forEach((f, i) => {
+        e.set(0, f.rot, 0);
+        q.setFromEuler(e);
+        sc.setScalar(f.scale);
+        v.set(f.x, f.y, f.z);
+        im.setMatrixAt(i, m.compose(v, q, sc));
+        if (colorOf) im.setColorAt(i, col.set(colorOf(f)));
+      });
+      im.computeBoundingSphere();
+      im.castShadow = false;
+      im.receiveShadow = true;
+      this.scene.add(im);
+    };
+    make(jacketDown, mat, list.filter((f) => !f.up), (f) => f.jacket);
+    make(jacketUp, mat, list.filter((f) => f.up), (f) => f.jacket);
+    make(legs, matV, list, null);
+    make(head, mat, list, (f) => f.skin);
+    make(hat, mat, list.filter((f) => f.hat), (f) => JACKETS[(Math.floor(f.x * 7 + f.z * 3) >>> 0) % JACKETS.length]);
+    this.crowdCount = list.length;
   }
 
   // ------------------------------------------------------------------ bos
@@ -453,7 +659,7 @@ export class CxWorld {
           const d = Math.hypot(this.track.X[k] - px, this.track.Z[k] - pz);
           if (d < dmin) { dmin = d; kmin = k; }
         });
-        if (kmin < 0 || dmin < this.track.W[kmin] / 2 + 4.5 || dmin > 48) continue;
+        if (kmin < 0 || dmin < this.track.W[kmin] / 2 + 10 || dmin > 55 || this.blocked(px, pz, 3)) continue;
         // bos: noorden en rond de kuil; elders open park met losse bomen
         const north = smoothstep(-20, -70, pz);
         const pit = smoothstep(PIT.r + 45, PIT.r + 5, Math.hypot(px - PIT.x, pz - PIT.z));
@@ -500,93 +706,93 @@ export class CxWorld {
   }
 
   // ---------------------------------------------------------------- brug
-  // Dek + opritten langs de bovenste baan, met leuning, spandoek opzij en
-  // poten tot op de grond.
+  // Steigerbrug zoals bij een echte veldrit: dek en opritten met een
+  // rubbermat, aan beide kanten doekpanelen met sponsors, steigerpalen met
+  // kruisverbanden tot op de grond en een buisleuning.
   buildBridge() {
     const t = this.track, b = t.bridge;
-    const pos = [], p = {}, q = {};
-    const hw = 1.65, th = 0.35;
-    const push = (a, bb, c, d) => pos.push(...a, ...bb, ...c, ...a, ...c, ...d);
+    const hw = t.W[t.idx(b.center)] / 2 + 0.15, th = 0.3;
+    const deck = [], side = { pos: [], uv: [] };
+    const v = (o, dy = 0) => [o.x, o.y + dy, o.z];
+    const quad = (arr, a, bb, c, d) => arr.push(...a, ...bb, ...c, ...a, ...c, ...d);
+    let u = 0;
     for (let s = b.s0; s < b.s1; s += 1) {
       const s2 = Math.min(b.s1, s + 1);
       const L0 = t.toWorld(s, hw, {}), R0 = t.toWorld(s, -hw, {});
       const L1 = t.toWorld(s2, hw, {}), R1 = t.toWorld(s2, -hw, {});
-      const v = (o, dy = 0) => [o.x, o.y + dy, o.z];
-      push(v(L0), v(R0), v(R1), v(L1)); // dek boven
-      push(v(R0, -th), v(L0, -th), v(L1, -th), v(R1, -th)); // onderkant
-      push(v(L0, -th), v(L0), v(L1), v(L1, -th)); // zijkanten
-      push(v(R0), v(R0, -th), v(R1, -th), v(R1));
+      quad(deck, v(L0), v(R0), v(R1), v(L1));
+      quad(deck, v(R0, -th), v(L0, -th), v(L1, -th), v(R1, -th));
+      // doekpanelen (0,15 onder tot 1,05 boven het dek), u langs de brug
+      const du = Math.hypot(L1.x - L0.x, L1.z - L0.z) / 6;
+      for (const [A, B, sg] of [[L0, L1, 1], [R0, R1, -1]]) {
+        side.pos.push(...v(A, -0.35), ...v(B, -0.35), ...v(B, 1.05), ...v(A, -0.35), ...v(B, 1.05), ...v(A, 1.05));
+        const u0 = sg * u, u1 = sg * (u + du);
+        side.uv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
+      }
+      u += Math.hypot(L1.x - L0.x, L1.z - L0.z) / 6;
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.computeVertexNormals();
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0x5b5e63, roughness: 0.75, metalness: 0.35 });
-    const deck = new THREE.Mesh(geo, deckMat);
-    deck.castShadow = deck.receiveShadow = true;
-    this.scene.add(deck);
-    // Leuningen (palen + buis) en spandoeken langs het vlakke dek.
-    const metal = new THREE.MeshStandardMaterial({ color: 0xb9bec6, roughness: 0.35, metalness: 0.9 });
-    const postGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.05, 6);
-    postGeo.translate(0, 0.525, 0);
-    const postsN = Math.ceil((b.s1 - b.s0) / 1.5) * 2;
-    const posts = new THREE.InstancedMesh(postGeo, metal, postsN);
-    const mm = new THREE.Matrix4();
-    let n = 0;
-    const rail = { pos: [] }, banner = { pos: [], uv: [] };
-    for (const side of [1, -1]) {
-      let prev = null;
-      for (let s = b.s0; s <= b.s1; s += 1.5) {
-        t.toWorld(s, side * hw, p);
-        if (n < postsN) posts.setMatrixAt(n++, mm.makeTranslation(p.x, p.y, p.z));
+    const mk = (pos, mat, uv) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    };
+    mk(deck, new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.95, side: THREE.DoubleSide }));
+    mk(side.pos, new THREE.MeshStandardMaterial({ map: bannerTexture(), roughness: 0.8, side: THREE.DoubleSide }), side.uv);
+    // Steiger: palen om de 2 m aan beide kanten, kruisverbanden, leuning.
+    const metal = new THREE.MeshStandardMaterial({ color: 0xaab0b8, roughness: 0.4, metalness: 0.85 });
+    const unit = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
+    unit.translate(0, 0.5, 0);
+    const tubes = [];
+    const pa = {}, pb = {};
+    const tube = (a, bb) => tubes.push([a.clone(), bb.clone()]);
+    const A = new THREE.Vector3(), B = new THREE.Vector3();
+    let prevL = null, prevR = null;
+    for (let s = b.s0 + 1; s <= b.s1 - 1; s += 2) {
+      for (const sg of [1, -1]) {
+        t.toWorld(s, sg * hw, pa);
+        const gy = this.groundAt(pa.x, pa.z);
+        A.set(pa.x, gy, pa.z);
+        B.set(pa.x, pa.y + 1.05, pa.z);
+        tube(A, B);
+        const prev = sg > 0 ? prevL : prevR;
         if (prev) {
-          rail.pos.push(prev.x, prev.y + 1.0, prev.z, p.x, p.y + 1.0, p.z, p.x, p.y + 1.06, p.z,
-            prev.x, prev.y + 1.0, prev.z, p.x, p.y + 1.06, p.z, prev.x, prev.y + 1.06, prev.z);
-          if (s > b.d0 - 6 && s <= b.d1 + 6) {
-            banner.pos.push(prev.x, prev.y - 0.3, prev.z, p.x, p.y - 0.3, p.z, p.x, p.y + 0.55, p.z,
-              prev.x, prev.y - 0.3, prev.z, p.x, p.y + 0.55, p.z, prev.x, prev.y + 0.55, prev.z);
-            const u = (s - b.d0) / 8;
-            banner.uv.push(u - 0.19, 0, u, 0, u, 1, u - 0.19, 0, u, 1, u - 0.19, 1);
-          }
+          tube(prev.top, B); // leuning
+          if (pa.y - th - gy > 0.8) tube(prev.bottom, new THREE.Vector3(pa.x, pa.y - th, pa.z)); // kruisverband
         }
-        prev = { ...p };
+        const cur = { top: B.clone(), bottom: A.clone() };
+        if (sg > 0) prevL = cur; else prevR = cur;
       }
     }
-    posts.count = n;
-    posts.castShadow = true;
-    posts.computeBoundingSphere();
-    this.scene.add(posts);
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.Float32BufferAttribute(rail.pos, 3));
-    rg.computeVertexNormals();
-    this.scene.add(new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: 0xd4202a, roughness: 0.5, side: THREE.DoubleSide })));
-    const bg = new THREE.BufferGeometry();
-    bg.setAttribute('position', new THREE.Float32BufferAttribute(banner.pos, 3));
-    bg.setAttribute('uv', new THREE.Float32BufferAttribute(banner.uv, 2));
-    bg.computeVertexNormals();
-    this.scene.add(new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ map: bannerTexture(), roughness: 0.85, side: THREE.DoubleSide })));
-    // Poten onder het dek tot op de grond.
-    const legGeo = new THREE.BoxGeometry(0.25, 1, 0.25);
-    legGeo.translate(0, 0.5, 0);
-    const legs = new THREE.InstancedMesh(legGeo, deckMat, 8);
-    let li = 0;
-    for (const s of [b.d0, b.d1, (b.s0 + b.d0) / 2, (b.d1 + b.s1) / 2]) {
-      for (const side of [1, -1]) {
-        t.toWorld(s, side * (hw - 0.2), q);
-        const gy = this.groundAt(q.x, q.z);
-        const h = Math.max(0.05, q.y - th - gy);
-        legs.setMatrixAt(li++, mm.compose(new THREE.Vector3(q.x, gy, q.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
-      }
+    // dwarsbalken onder het dek
+    for (let s = b.s0 + 3; s < b.s1 - 2; s += 4) {
+      t.toWorld(s, hw, pa);
+      t.toWorld(s, -hw, pb);
+      tube(new THREE.Vector3(pa.x, pa.y - th - 0.05, pa.z), new THREE.Vector3(pb.x, pb.y - th - 0.05, pb.z));
     }
-    legs.castShadow = true;
-    legs.computeBoundingSphere();
-    this.scene.add(legs);
+    const im = new THREE.InstancedMesh(unit, metal, tubes.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), sc = new THREE.Vector3();
+    tubes.forEach(([a, bb], i) => {
+      d.subVectors(bb, a);
+      const len = d.length();
+      q.setFromUnitVectors(up, d.normalize());
+      sc.set(1, len, 1);
+      im.setMatrixAt(i, m.compose(a, q, sc));
+    });
+    im.castShadow = true;
+    im.computeBoundingSphere();
+    this.scene.add(im);
   }
 
   // ------------------------------------------------------- start / finish
+  // LED-boog over de asfaltstrook (scherm met klok en ronde, zie
+  // setArchScreen), geblokte streep en beachflags langs het rechte stuk.
   buildFinish() {
     const t = this.track;
     const p = t.sample(0, {});
-    // Geblokte finishlijn op de grond.
     const c = document.createElement('canvas');
     c.width = 256;
     c.height = 32;
@@ -606,25 +812,209 @@ export class CxWorld {
     line.position.set(p.x, this.groundAt(p.x, p.z) + 0.03, p.z);
     line.receiveShadow = true;
     this.scene.add(line);
-    const tpl = decorTemplates('arches', (a) => a.name === 'A_finish')[0];
-    if (tpl) {
-      const arch = tpl.clone(true);
-      arch.position.set(p.x, p.h, p.z);
-      arch.rotation.y = p.yaw + Math.PI;
-      arch.scale.setScalar(p.width / 7);
-      this.scene.add(arch);
+    this.arch = makeLedArch(p.width + 0.6);
+    this.arch.position.set(p.x, p.h, p.z);
+    this.arch.rotation.y = p.yaw;
+    this.scene.add(this.arch);
+    this.arch.userData.setScreen({ title: 'ZONHOVEN', lap: 'START', time: '0:00.0' });
+    // beachflags vlak achter de hekken langs het rechte stuk
+    const colors = [0xf26a1b, 0xd81e2c, 0x1d5fbf, 0x2aa34a];
+    const texts = ['FIETS!', 'ZONHOVEN', 'FRIS!', 'ALLEZ'];
+    const w = {}, cc = {};
+    let n = 0;
+    for (let s = -120; s <= 120; s += 15) {
+      if (Math.abs(s) < 10) continue;
+      for (const sg of [1, -1]) {
+        const k = t.idx(s);
+        t.toWorld(s, sg * (t.W[k] / 2 + 0.55), w);
+        if (this.inOtherLane(w.x, w.z, k, 0.5)) continue;
+        t.toWorld(s, 0, cc);
+        const f = makeFeatherFlag(colors[n % colors.length], texts[n % texts.length]);
+        n++;
+        this.placeFacing(f, w.x, w.z, cc.x, cc.z, 0);
+      }
     }
   }
 
-  // Verre boomtegels uit (scheelt honderden bomen per frame).
+  setArchScreen(info) {
+    this.arch?.userData.setScreen(info);
+  }
+
+  // ------------------------------------------------------- materiaalpost
+  // Een aparte pitstrook naast een recht stuk dicht bij start/finish, met
+  // teamtenten, fietsrekken met reservefietsen en hogedrukreinigers.
+  buildPitArea() {
+    const t = this.track;
+    const want = 30; // m pitstrook
+    let best = null;
+    for (let s0 = 160; s0 < t.L - 160; s0 += 5) {
+      let ok = true, maxK = 0;
+      for (let s = s0; s <= s0 + want; s += 2) {
+        const k = t.idx(s);
+        maxK = Math.max(maxK, Math.abs(t.K[k]));
+        if (t.onBridge(s) || t.S[k] === 2 || maxK > 0.012) { ok = false; break; }
+      }
+      if (!ok) continue;
+      for (const side of [1, -1]) {
+        let free = true;
+        const w = {};
+        for (let s = s0 - 4; s <= s0 + want + 4 && free; s += 3) {
+          for (const lat of [5, 8, 11, 14]) {
+            const k = t.idx(s);
+            t.toWorld(s, side * (t.W[k] / 2 + lat), w);
+            if (this.nearestTrack(w.x, w.z, 20).d < lat - 0.5 || this.inOtherLane(w.x, w.z, k, 2)) { free = false; break; }
+          }
+        }
+        if (!free) continue;
+        // dichter bij de start (s≈0 of s≈L) is beter, zoals op de kaart
+        const score = Math.min(s0, t.L - s0);
+        if (!best || score < best.score) best = { s0, side, score };
+      }
+    }
+    if (!best) return;
+    const { s0, side } = best;
+    this.pitArea = best;
+    const R = this.rand;
+    const teams = [[0xd81e2c, 'TEAM KUIL'], [0x1d5fbf, 'VELO-PLUS'], [0xf2a71b, 'MODDER & CO'], [0x2aa34a, 'ZANDHAAS'],
+      [0x222222, 'FIETS!'], [0x8e44ad, 'KETTINGKRACHT']];
+    const cxBikes = BIKES.filter((bk) => bk.type === 'cx');
+    const w = {}, cc = {};
+    let i = 0;
+    for (let s = s0 + 2; s <= s0 + want - 2; s += 5, i++) {
+      const k = t.idx(s);
+      const half = t.W[k] / 2;
+      // tent achter de pitstrook, met de open kant naar de baan
+      t.toWorld(s, side * (half + 8.5), w);
+      t.toWorld(s, 0, cc);
+      const [color, label] = teams[i % teams.length];
+      const tent = makeGazebo(color, label);
+      this.placeFacing(tent, w.x, w.z, cc.x, cc.z, 0);
+      this.blockers.push({ x: w.x, z: w.z, r: 2.4 });
+      // rek met twee reservefietsen tussen tent en pitstrook
+      t.toWorld(s, side * (half + 5.4), w);
+      const stand = makeBikeStand();
+      this.placeFacing(stand, w.x, w.z, cc.x, cc.z, 0);
+      this.blockers.push({ x: w.x, z: w.z, r: 1.6 });
+      for (const off of [-0.6, 0.6]) {
+        const def = cxBikes.length ? cxBikes[(i + (off > 0 ? 1 : 0)) % cxBikes.length] : BIKES[0];
+        const bike = buildModelBike(def);
+        if (!bike) continue;
+        t.toWorld(s + off, side * (half + 5.4), cc);
+        bike.position.set(cc.x, this.groundAt(cc.x, cc.z) + 0.02, cc.z);
+        bike.rotation.y = t.sample(s, {}).yaw + (R() - 0.5) * 0.1;
+        bike.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+        this.scene.add(bike);
+      }
+      if (i % 2 === 0) {
+        t.toWorld(s + 2, side * (half + 6.8), w);
+        t.toWorld(s + 2, 0, cc);
+        this.placeFacing(makeWasher(), w.x, w.z, cc.x, cc.z, 0);
+      }
+    }
+    // de pitstrook zelf: aarde langs de baan, met een lint aan de buitenkant
+    const pos = [];
+    const a = {}, b = {}, c2 = {}, d = {};
+    for (let s = s0 - 6; s < s0 + want + 6; s += 1) {
+      const k = t.idx(s), k2 = t.idx(s + 1);
+      t.toWorld(s, side * (t.W[k] / 2 + 0.4), a);
+      t.toWorld(s, side * (t.W[k] / 2 + 3.6), b);
+      t.toWorld(s + 1, side * (t.W[k2] / 2 + 3.6), c2);
+      t.toWorld(s + 1, side * (t.W[k2] / 2 + 0.4), d);
+      const y = (o) => this.groundAt(o.x, o.z) + 0.04;
+      pos.push(a.x, y(a), a.z, b.x, y(b), b.z, c2.x, y(c2), c2.z, a.x, y(a), a.z, c2.x, y(c2), c2.z, d.x, y(d), d.z);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    const strip = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6b5843, roughness: 1, side: THREE.DoubleSide }));
+    strip.receiveShadow = true;
+    this.scene.add(strip);
+    for (let s = s0 - 6; s < s0 + want + 6; s += 3) {
+      t.toWorld(s, side * (t.W[t.idx(s)] / 2 + 2), w);
+      this.blockers.push({ x: w.x, z: w.z, r: 2.3 });
+    }
+  }
+
+  // ------------------------------------------------------------ kraampjes
+  // Eet- en drankkramen achter het publiek, met een rij wachtende mensen.
+  buildFood() {
+    const t = this.track, R = this.rand;
+    const kinds = ['frituur', 'bar', 'burger', 'wafels', 'bar', 'frituur', 'burger', 'bar', 'wafels'];
+    const placed = [];
+    this.queues = [];
+    const w = {}, cc = {};
+    // eerst de drukke zones (kuil, start), dan de rest
+    const order = [];
+    for (let s = 0; s < t.L; s += 12) order.push(s);
+    order.sort((a, b) => Number(this.isCrowdZone(t.idx(b))) - Number(this.isCrowdZone(t.idx(a))) || R() - 0.5);
+    for (const s of order) {
+      if (placed.length >= kinds.length) break;
+      const k = t.idx(s);
+      for (const side of [1, -1]) {
+        const lat = side * (t.W[k] / 2 + 13);
+        t.toWorld(s, lat, w);
+        if (!this.freeSpot(w.x, w.z, 4.2, 6.5)) continue;
+        if (placed.some((q) => Math.hypot(q.x - w.x, q.z - w.z) < 55)) continue;
+        t.toWorld(s, 0, cc);
+        const tr = makeFoodTrailer(kinds[placed.length]);
+        this.placeFacing(tr, w.x, w.z, cc.x, cc.z, 0.02);
+        placed.push({ x: w.x, z: w.z });
+        this.blockers.push({ x: w.x, z: w.z, r: 4.6 });
+        // rij wachtenden vóór het luik (tussen kraam en publiek)
+        const dir = Math.atan2(cc.x - w.x, cc.z - w.z);
+        const fx = Math.sin(dir), fz = Math.cos(dir), rx = Math.cos(dir), rz = -Math.sin(dir);
+        const q = [];
+        for (let n = 0; n < 22; n++) {
+          const ahead = 2.6 + Math.floor(n / 6) * 0.75 + R() * 0.3;
+          const across = ((n % 6) - 2.5) * 0.75 + (R() - 0.5) * 0.3;
+          const x = w.x + fx * ahead + rx * across, z = w.z + fz * ahead + rz * across;
+          q.push({
+            x, y: this.groundAt(x, z), z, rot: dir + Math.PI + (R() - 0.5) * 0.8, scale: 0.92 + R() * 0.16,
+            jacket: JACKETS[Math.floor(R() * JACKETS.length)], skin: SKINS[Math.floor(R() * SKINS.length)], up: false, hat: R() < 0.5,
+          });
+        }
+        this.queues.push(q);
+        break;
+      }
+    }
+    this.foodCount = placed.length;
+  }
+
+  // Twee opblaasflessen: bij de kuil en bij start/finish.
+  buildInflatables() {
+    const t = this.track;
+    const w = {}, cc = {};
+    for (const [from, to] of [[1500, 1700], [2800, 2960]]) {
+      for (let s = from; s < to; s += 6) {
+        const k = t.idx(s);
+        let done = false;
+        for (const side of [1, -1]) {
+          t.toWorld(s, side * (t.W[k] / 2 + 10.5), w);
+          if (!this.freeSpot(w.x, w.z, 1.8, 7.5)) continue;
+          t.toWorld(s, 0, cc);
+          this.placeFacing(makeInflatable(), w.x, w.z, cc.x, cc.z, 0.05);
+          this.blockers.push({ x: w.x, z: w.z, r: 2.2 });
+          done = true;
+          break;
+        }
+        if (done) break;
+      }
+    }
+  }
+
+  // Verre boom- en publiekstegels uit (scheelt honderdduizenden driehoeken).
   update(camPos, time) {
     windUniforms.uTime.value = time;
     this._tileT = (this._tileT ?? 0) - 1;
-    if (this._tileT > 0 || !this.treeTiles) return;
+    if (this._tileT > 0) return;
     this._tileT = 10;
-    for (const g of this.treeTiles) {
+    for (const g of this.treeTiles ?? []) {
       const c = g.userData.center;
       g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < TREE_VIEW;
+    }
+    for (const g of this.fanTiles ?? []) {
+      const c = g.userData.center;
+      g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < FAN_VIEW;
     }
   }
 }

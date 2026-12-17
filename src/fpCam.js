@@ -1,7 +1,8 @@
 // Ik-camera, gedeeld door de race (game.js) en de veldrit (cx/cxRace.js).
 // In koershouding hangen de ogen bijna recht boven de handen, dus vanuit het
 // echte oog vallen stuur en voorwiel uit beeld. Daarom zit de camera FP_BACK
-// achter en FP_UP boven het oog (rig-assen) en zijn romp, hoofd en bovenarmen
+// achter het oog en op de hoogte van de onderkant van de nek (FP_UP onder het
+// oog, rig-assen), en zijn romp, hoofd en bovenarmen
 // (rig.userData.fpHide) voor de camera onzichtbaar: eigen laag, die de zon wél
 // ziet, dus de schaduw blijft heel. Onderarmen, handen, stuur en voorwiel staan
 // onderin beeld, de weg vooruit erboven. Kleiner near-vlak: de onderarmen zijn
@@ -12,9 +13,9 @@
 import * as THREE from 'three';
 
 export const HIDE_LAYER = 1;
-const FP_BACK = 0.5, FP_UP = 0.25; // m t.o.v. het oog
-const FP_TILT = 0.45; // rad blik omlaag
-export const FP_FOV = 78;
+const FP_BACK = 0.45, FP_UP = -0.22; // m t.o.v. het oog: onderkant nek
+const FP_TILT = 0.22; // rad blik omlaag
+export const FP_FOV = 80;
 const FP_NEAR = 0.05;
 const FP_ROT_RATE = 7, FP_POS_RATE = 14, FP_POS_RATE_CRASH = 4, FP_ROLL = 0.5;
 

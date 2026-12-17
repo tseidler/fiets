@@ -66,9 +66,10 @@ export const BIKE_MODELS = {
   tt: 'Tijdritfiets',
   hardtail: 'Hardtail MTB',
   fullsus: 'Full-suspension MTB',
+  cx: 'Veldritfiets',
 };
 
-// 10 fietsen: 5 racefietsen + 5 mountainbikes.
+// 12 fietsen: 5 racefietsen + 2 veldritfietsen + 5 mountainbikes.
 // mass = gewicht (kg), aero = luchtweerstandsfactor (×cda van de renner),
 // crr = rolweerstand, jump = sprongkracht-factor, paveGrip = hoe goed hij
 // over kasseien rolt (0..1; bepaalt de extra rolweerstand, zie physics.js), model = sleutel in BIKE_MODELS.
@@ -97,6 +98,16 @@ export const BIKES = [
     id: 'jaune', name: 'Maillot Machine', type: 'race', model: 'giant', color: 0xffd600,
     mass: 7.2, aero: 0.94, crr: 0.004, jump: 0.95, paveGrip: 0.45,
     stats: { Licht: 4, Aero: 4, Kasseien: 2, Sprong: 2 },
+  },
+  {
+    id: 'veldrit', name: 'Modder Missile', type: 'cx', model: 'cx', color: 0xc23b22,
+    mass: 8.4, aero: 1.0, crr: 0.0055, jump: 1.12, paveGrip: 0.74,
+    stats: { Licht: 3, Aero: 3, Kasseien: 3, Sprong: 3 },
+  },
+  {
+    id: 'zand', name: 'Zandhaas', type: 'cx', model: 'cx', color: 0xf2efe6,
+    mass: 8.2, aero: 1.0, crr: 0.0053, jump: 1.14, paveGrip: 0.72,
+    stats: { Licht: 4, Aero: 3, Kasseien: 3, Sprong: 3 },
   },
   {
     id: 'forest', name: 'Forest Fury', type: 'mtb', model: 'hardtail', color: 0x2e7d32,

@@ -1135,12 +1135,80 @@ def build_fullsus(coll, mats):
     return frame, hands, None
 
 
+def build_cx(coll, mats):
+    """Veldritfiets: racegeometrie met hoger trapas (0,32 m) en slappere balhoek (71,5 graden),
+    schijfremmen, 33 mm noppenbanden met tan zijwand, 1x aandrijving, geen bidonhouders."""
+    FRAME = M('Frame_cx', 0xc23b22, 0.26, 0.35, 1.0)
+    RA, FA, BB = (-0.490, R), (0.490, R), (-0.085, 0.32)
+    ax = Steer(FA, 71.5, 0.048)
+    sl = seat_line(BB, 73.5)
+    fr = MB('Frame')
+    fr.mi(FRAME)
+    HT0, HT1 = ax(0.37), ax(0.55)
+    DT1 = ax(0.40)
+    sweep(fr, [(0, *HT0), (0, *HT1)], [0.054, 0.042], [0.06, 0.046], FRAME, segs=24, per=1)
+    # bovenbuis: breed en plat aan de onderkant
+    sweep(fr, [(0, *sl(0.50)), (0, *ax(0.52))], [0.034, 0.037], [0.036, 0.042], FRAME, segs=20, per=1)
+    sweep(fr, [(0, *BB), (0, *DT1)], [0.056, 0.05], [0.058, 0.052], FRAME, segs=24, per=1)
+    sweep(fr, [(0, *BB), (0, *sl(0.25)), (0, *sl(0.55))], [0.05, 0.034, 0.034], [0.05, 0.038, 0.036], FRAME,
+          segs=20, per=4)
+    sweep(fr, [(-0.046, *BB), (0.046, *BB)], 0.046, 0.046, FRAME, segs=24, per=1)
+    for sx in (-1, 1):
+        # kettingstag: hoog en ruim voor de 33 mm band
+        sweep(fr, [(sx * 0.028, BB[0] - 0.02, BB[1] - 0.004), (sx * 0.036, BB[0] - 0.13, 0.318),
+                   (sx * 0.062, -0.40, 0.335), (sx * 0.066, RA[0] + 0.012, RA[1])],
+              [0.02, 0.018, 0.014, 0.012], [0.03, 0.024, 0.018, 0.016], FRAME, segs=14, per=5)
+        sweep(fr, [(sx * 0.066, RA[0] + 0.012, RA[1] + 0.014), (sx * 0.052, -0.36, 0.57),
+                   (sx * 0.02, *sl(0.50))], [0.012, 0.013, 0.016], [0.014, 0.016, 0.02], FRAME, segs=12, per=5)
+        beam(fr, (sx * 0.066, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.066, RA[0] + 0.03, RA[1] + 0.016),
+             0.008, 0.03, FRAME, ex=3)
+    fk = MB('Fork')
+    fk.mi(FRAME)
+    for sx in (-1, 1):
+        sweep(fk, [(sx * 0.046, *ax(0.385)), (sx * 0.05, *ax(0.25)), (sx * 0.054, *ax(0.13)),
+                   (sx * 0.055, FA[0] - 0.034, FA[1] + 0.03), (sx * 0.055, FA[0], FA[1] - 0.004)],
+              [0.026, 0.022, 0.018, 0.014, 0.012], [0.036, 0.03, 0.024, 0.02, 0.018], FRAME, segs=14, per=5)
+    sweep(fk, [(-0.05, *ax(0.39)), (0.05, *ax(0.39))], 0.028, 0.044, FRAME, segs=16, ex=2.4, per=1)
+
+    frame = finish_frame(fr, coll)
+    finish_frame(fk, coll, faces=3500)
+
+    parts = MB('Parts')
+    seatpost(parts, sl, 0.47, 0.655, 0.0272, 0.0272, mats['carbon'])
+    sweep(parts, [(0, *sl(0.54)), (0, *sl(0.565))], 0.042, 0.044, mats['matte'], segs=16, per=1)
+    sp = sl(0.655)
+    saddle(parts, sp[0] + 0.02, sp[1] + 0.045, mats['saddle'], mats['alu'])
+    front = MB('Front')
+    clamp = stem(front, ax, 0.55, 0.595, 0.10, 8, mats['carbon'], mats['carbon'])
+    hands = drop_bar(front, clamp[0], clamp[1], mats, tape=M('Tape_cx', 0x1b1d22, 0.85))
+    # 700c x 33 mm: noppenband met tan zijwand, 40T-blad, 11-42 cassette
+    o = {'tire_h': 0.017, 'tire_w': 0.0165, 'knob': 0.006, 'rim_depth': 0.03, 'rim_w': 0.026, 'spokes': 28,
+         'cross_f': 0.0, 'cross_r': 0.5, 'rotor_r': 0.08, 'rotor_rr': 0.07,
+         'cassette': [11, 13, 15, 17, 19, 21, 24, 28, 32, 36, 42], 'cog_x0': 0.062,
+         'spoke_w': (0.0024, 0.0024), 'wall': mats['tan']}
+    wheel(coll, 'WheelF', FA, dict(o), mats)
+    wheel(coll, 'WheelB', RA, dict(o), mats, rear=True)
+    crank, rmax = crankset(coll, BB, 0.170, [(40, 0.048)], 1.0, mats['carbon'], mats['matte'], mats)
+    pedals(coll, BB, 0.170, 'road', mats)
+    road_drivetrain(parts, mats, RA, BB, rmax, o['cassette'], o['cog_x0'], sl, fd=False)
+    # schijfremklauwen links (-x): voor op de vorkpoot, achter op de kettingstag
+    for c, rr in ((FA, 0.08), (RA, 0.07)):
+        a = math.radians(128 if c is FA else 32)
+        beam(front if c is FA else parts, (-0.052, c[0] + rr * math.cos(a), c[1] + rr * math.sin(a)),
+             (-0.04, c[0] + (rr - 0.02) * math.cos(a), c[1] + (rr - 0.02) * math.sin(a)),
+             0.016, 0.03, mats['matte'], ex=3)
+    parts.to_object(coll)
+    front.to_object(coll)
+    return frame, hands, None
+
+
 BUILDERS = {
     'cinelli': build_cinelli,
     'giant': build_giant,
     'tt': build_tt,
     'hardtail': build_hardtail,
     'fullsus': build_fullsus,
+    'cx': build_cx,
 }
 
 

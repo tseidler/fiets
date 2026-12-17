@@ -57,7 +57,7 @@ function jerseySwatch(kind) {
 
 function colorSwatch(color, type) {
   const hex = '#' + color.toString(16).padStart(6, '0');
-  return `<div class="swatch" style="background:${hex}"><span class="type-badge ${type}">${type === 'race' ? 'RACE' : 'MTB'}</span></div>`;
+  return `<div class="swatch" style="background:${hex}"><span class="type-badge ${type}">${{ race: 'RACE', cx: 'CX', mtb: 'MTB' }[type] ?? type.toUpperCase()}</span></div>`;
 }
 
 // Bovenaanzicht van de veldritronde voor het kaartje.
@@ -230,10 +230,11 @@ function startRace() {
 // Uitslag van de veldrit: totaaltijd, rondetijden en records.
 function showCxResult(st) {
   const title = el('go-title');
-  title.textContent = 'BINNEN IN ZONHOVEN !';
-  title.classList.add('win');
+  title.textContent = st.place === 1 ? 'WINNAAR IN ZONHOVEN !' : `${st.place}e IN ZONHOVEN`;
+  title.classList.toggle('win', st.place <= 3);
   const laps = st.lapTimes.map((t, i) => `<div class="go-row"><span>Ronde ${i + 1}</span><b>${fmtLap(t)}${t === st.bestLap ? ' ⭐' : ''}</b></div>`).join('');
   el('go-stats').innerHTML =
+    `<div class="go-row"><span>Uitslag</span><b>${st.place}e van ${st.field}</b></div>` +
     `<div class="go-row"><span>Tijd (${st.laps} ${st.laps === 1 ? 'ronde' : 'ronden'})</span><b>${fmtLap(st.time)}${st.newBest ? ' — NIEUW RECORD! 🏆' : ''}</b></div>` +
     laps +
     `<div class="go-row"><span>Beste ronde ooit</span><b>${fmtLap(st.bestLap)}</b></div>` +
