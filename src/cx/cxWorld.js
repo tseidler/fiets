@@ -26,6 +26,7 @@ const TREE_VIEW = 170; // m: verdere tegels uit
 // Publiek: voorste rij echte toeschouwers (tegels, op afstand uit), daarachter
 // rijen lichte figuren (één InstancedMesh per onderdeel, ~70 driehoeken).
 const FAN_TILE = 50, FAN_VIEW = 95;
+const NEAR_VIEW = 45; // m: tegels dichterbij krijgen echte toeschouwers in alle rijen
 const FRONT_STEP = 1.0; // m tussen toeschouwers in de voorste rij
 const CROWD_STEP = 1.0; // m tussen figuren in de rijen erachter
 const ROW_GAP = 0.7; // m tussen rijen
@@ -624,62 +625,109 @@ export class CxWorld {
       this.fanTiles.push(g);
     }
     for (const q2 of this.queues ?? []) back.push(...q2.filter((f) => !this.onTrack(f.x, f.z, 0.8)));
+    // Op tegel sorteren: per tegel een aaneengesloten stuk in elke
+    // InstancedMesh, zodat een tegel snel te verbergen is (zie setNearTile).
+    const tileKey = (f) => `${Math.floor(f.x / FAN_TILE)},${Math.floor(f.z / FAN_TILE)}`;
+    for (const f of back) f.tile = tileKey(f);
+    back.sort((a, b) => (a.tile < b.tile ? -1 : a.tile > b.tile ? 1 : 0));
     this.addLowCrowd(back);
+    // Dichtbij (NEAR_VIEW, niet op de telefoon) worden de achterste rijen
+    // echte toeschouwers: per tegel een groep die update() aan/uit zet; de
+    // lichte figuren van die tegel gaan dan weg.
+    this.nearTiles = [];
+    if (!this.lite && specs.length) {
+      const pick = specs.filter((tpl) => !/duivel|banaan/.test(tpl.name));
+      const byTile = new Map();
+      for (const f of back) {
+        if (!byTile.has(f.tile)) byTile.set(f.tile, []);
+        byTile.get(f.tile).push(f);
+      }
+      for (const [key, list] of byTile) {
+        const out = list.map((f) => {
+          // echte toeschouwers kijken naar +x, de lichte figuren naar +z
+          e.set(0, f.rot - Math.PI / 2, 0);
+          q.setFromEuler(e);
+          sc.setScalar(f.scale);
+          m.compose(new THREE.Vector3(f.x, f.y, f.z), q, sc);
+          return { tpl: pick[Math.floor(R() * pick.length)], matrix: m.clone() };
+        });
+        const [i, j] = key.split(',').map(Number);
+        const g = instance(out, { shadow: false });
+        g.visible = false;
+        g.userData.center = new THREE.Vector3((i + 0.5) * FAN_TILE, 0, (j + 0.5) * FAN_TILE);
+        g.userData.key = key;
+        this.scene.add(g);
+        this.nearTiles.push(g);
+      }
+    }
   }
 
-  // Lichte figuren (benen, jas, armen, hoofd, muts) als InstancedMeshes; de
-  // figuur kijkt naar +z (zie rot in buildCrowd: richting de baan).
+  // Lichte figuren als InstancedMeshes (jas+armen, benen+schoenen, hoofd+
+  // handen, muts), ~150 driehoeken per persoon (20.000 man: elke driehoek telt). Silhouet: gedraaide romp met
+  // heupen, taille, borst en schouders, ronde armen en benen. De figuur kijkt
+  // naar +z (rot in buildCrowd: richting de baan). list is op tegel gesorteerd.
   addLowCrowd(list) {
     if (!list.length) return;
-    const box = (w, h, d, x, y, z, rx = 0) => {
-      const g = new THREE.BoxGeometry(w, h, d);
-      if (rx) g.rotateX(rx);
-      g.translate(x, y, z);
-      return g;
-    };
-    const tint = (g, hex) => {
-      const col = new THREE.Color(hex);
-      const n = g.attributes.position.count;
-      const a = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3);
-      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-      return g;
-    };
-    const merge = (geos) => {
+    const merge = (geos, color) => {
       const ng = geos.map((g) => (g.index ? g.toNonIndexed() : g));
       const out = new THREE.BufferGeometry();
-      for (const name of ['position', 'normal', 'color']) {
-        if (!ng[0].attributes[name]) continue;
+      for (const name of ['position', 'normal']) {
         const arrs = ng.map((g) => g.attributes[name].array);
-        const len = arrs.reduce((a, b) => a + b.length, 0);
-        const buf = new Float32Array(len);
+        const buf = new Float32Array(arrs.reduce((a, b) => a + b.length, 0));
         let o = 0;
         for (const a of arrs) { buf.set(a, o); o += a.length; }
         out.setAttribute(name, new THREE.BufferAttribute(buf, 3));
       }
+      if (color) {
+        // per onderdeel een vaste kleur (benen donker, schoenen zwart)
+        const cols = [];
+        ng.forEach((g, gi) => {
+          const c = new THREE.Color(color[gi]);
+          for (let i = 0; i < g.attributes.position.count; i++) cols.push(c.r, c.g, c.b);
+        });
+        out.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      }
       return out;
     };
-    // jas (torso) + armen: kleur per figuur (instanceColor)
-    const torso = new THREE.CylinderGeometry(0.19, 0.22, 0.66, 6);
-    torso.translate(0, 1.16, 0);
-    const jacketDown = merge([torso, box(0.09, 0.56, 0.1, 0.25, 1.15, 0, 0.08), box(0.09, 0.56, 0.1, -0.25, 1.15, 0, 0.08)]);
-    const t2 = torso.clone();
-    const jacketUp = merge([t2, box(0.09, 0.6, 0.1, 0.24, 1.72, 0.02), box(0.09, 0.6, 0.1, -0.24, 1.72, 0.02)]);
-    // benen (donker) + hoofd (huid): vaste kleuren, huid per figuur via 2e mesh
-    const legs = merge([tint(box(0.14, 0.84, 0.16, 0.09, 0.42, 0), 0x22252c), tint(box(0.14, 0.84, 0.16, -0.09, 0.42, 0), 0x22252c)]);
-    const headGeo = new THREE.IcosahedronGeometry(0.115, 0);
-    headGeo.translate(0, 1.62, 0);
-    const head = merge([headGeo]);
-    const hatGeo = new THREE.SphereGeometry(0.12, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2);
-    hatGeo.translate(0, 1.66, 0);
+    // ledemaat: afgeknotte kegel van a naar b
+    const limb = (a, b, r0, r1, seg = 5) => {
+      const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+      const d = new THREE.Vector3().subVectors(B, A);
+      // zonder kapjes: de uiteinden zitten in de romp, de handen of de schoenen
+      const g = new THREE.CylinderGeometry(r1, r0, d.length(), seg, 1, true);
+      g.translate(0, d.length() / 2, 0);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+      g.translate(A.x, A.y, A.z);
+      return g;
+    };
+    // romp: draaiprofiel (straal, hoogte) van heup tot hals, iets platter van voren
+    const prof = [[0.16, 0.86], [0.15, 1.02], [0.2, 1.3], [0.17, 1.42], [0.05, 1.5]]
+      .map(([r, y]) => new THREE.Vector2(r, y));
+    const torso = new THREE.LatheGeometry(prof, 6);
+    torso.scale(1, 1, 0.72);
+    const armsDown = [limb([0.2, 1.38, 0], [0.23, 0.86, 0.08], 0.055, 0.042), limb([-0.2, 1.38, 0], [-0.23, 0.86, 0.08], 0.055, 0.042)];
+    const armsUp = [limb([0.19, 1.38, 0], [0.3, 1.92, 0.05], 0.055, 0.042), limb([-0.19, 1.38, 0], [-0.3, 1.92, 0.05], 0.055, 0.042)];
+    const jacketDown = merge([torso, ...armsDown]);
+    const jacketUp = merge([torso.clone(), ...armsUp]);
+    const legs = merge([
+      limb([0.09, 0.88, 0], [0.1, 0.07, 0.01], 0.072, 0.05), limb([-0.09, 0.88, 0], [-0.1, 0.07, 0.01], 0.072, 0.05),
+      new THREE.BoxGeometry(0.11, 0.08, 0.26).translate(0.1, 0.04, 0.04), new THREE.BoxGeometry(0.11, 0.08, 0.26).translate(-0.1, 0.04, 0.04),
+    ], [0x262b38, 0x262b38, 0x141518, 0x141518]);
+    const headGeo = new THREE.IcosahedronGeometry(0.11, 0).scale(0.92, 1.1, 1).translate(0, 1.61, 0.01);
+    const hand = (x, y, z) => new THREE.OctahedronGeometry(0.045, 0).translate(x, y, z);
+    const headDown = merge([headGeo, hand(0.23, 0.83, 0.09), hand(-0.23, 0.83, 0.09)]);
+    const headUp = merge([headGeo.clone(), hand(0.3, 1.95, 0.05), hand(-0.3, 1.95, 0.05)]);
+    const hatGeo = new THREE.SphereGeometry(0.118, 6, 2, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.66, 0.01);
     const hat = merge([hatGeo]);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, vertexColors: false });
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
     const matV = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), v = new THREE.Vector3();
     const col = new THREE.Color();
+    this.lowParts = [];
     const make = (geo, material, items, colorOf) => {
       if (!items.length) return;
       const im = new THREE.InstancedMesh(geo, material, items.length);
+      const ranges = new Map(); // tegel → [begin, eind)
       items.forEach((f, i) => {
         e.set(0, f.rot, 0);
         q.setFromEuler(e);
@@ -687,18 +735,37 @@ export class CxWorld {
         v.set(f.x, f.y, f.z);
         im.setMatrixAt(i, m.compose(v, q, sc));
         if (colorOf) im.setColorAt(i, col.set(colorOf(f)));
+        const r = ranges.get(f.tile);
+        if (r) r[1] = i + 1; else ranges.set(f.tile, [i, i + 1]);
       });
       im.computeBoundingSphere();
       im.castShadow = false;
       im.receiveShadow = true;
       this.scene.add(im);
+      this.lowParts.push({ im, ranges, saved: im.instanceMatrix.array.slice() });
     };
-    make(jacketDown, mat, list.filter((f) => !f.up), (f) => f.jacket);
-    make(jacketUp, mat, list.filter((f) => f.up), (f) => f.jacket);
+    const down = list.filter((f) => !f.up), up = list.filter((f) => f.up);
+    make(jacketDown, mat, down, (f) => f.jacket);
+    make(jacketUp, mat, up, (f) => f.jacket);
     make(legs, matV, list, null);
-    make(head, mat, list, (f) => f.skin);
+    make(headDown, mat, down, (f) => f.skin);
+    make(headUp, mat, up, (f) => f.skin);
     make(hat, mat, list.filter((f) => f.hat), (f) => JACKETS[(Math.floor(f.x * 7 + f.z * 3) >>> 0) % JACKETS.length]);
     this.crowdCount = list.length;
+  }
+
+  // Tegel dichtbij: lichte figuren van die tegel weg (matrices op nul) of
+  // terug; alleen dat stuk van de buffer gaat opnieuw naar de GPU.
+  setNearTile(key, near) {
+    for (const { im, ranges, saved } of this.lowParts ?? []) {
+      const r = ranges.get(key);
+      if (!r) continue;
+      const a = im.instanceMatrix.array;
+      if (near) a.fill(0, r[0] * 16, r[1] * 16);
+      else a.set(saved.subarray(r[0] * 16, r[1] * 16), r[0] * 16);
+      im.instanceMatrix.addUpdateRange(r[0] * 16, (r[1] - r[0]) * 16);
+      im.instanceMatrix.needsUpdate = true;
+    }
   }
 
   // ------------------------------------------------------------------ bos
@@ -1092,6 +1159,14 @@ export class CxWorld {
     for (const g of this.fanTiles ?? []) {
       const c = g.userData.center;
       g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < (this.lite ? FAN_VIEW * 0.65 : FAN_VIEW);
+    }
+    for (const g of this.nearTiles ?? []) {
+      const c = g.userData.center;
+      const near = Math.hypot(c.x - camPos.x, c.z - camPos.z) < NEAR_VIEW;
+      if (near !== g.visible) {
+        g.visible = near;
+        this.setNearTile(g.userData.key, near);
+      }
     }
   }
 }
