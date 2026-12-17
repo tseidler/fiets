@@ -54,13 +54,16 @@ if (IS_MOBILE) {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && mobileReady) keepAwake();
   });
-  // titelscherm: overal tikken = starten
-  renderer.domElement.addEventListener('pointerup', () => {
-    if (state !== 'title') return;
-    unlockMobile();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
-  });
 }
+// Titelscherm: overal tikken/klikken = starten. Op het titelscherm zelf
+// luisteren: die laag ligt over het hele canvas en vangt de tik op (het
+// canvas krijgt hem dus niet). 'click' telt op iOS als gebaar voor
+// volledig scherm en de bewegingssensor.
+document.getElementById('screen-title').addEventListener('click', () => {
+  if (state !== 'title') return;
+  unlockMobile();
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
+});
 document.addEventListener('click', (e) => {
   const b = e.target.closest?.('[data-key]');
   if (!b) return;
