@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FIETS!" />
+  <!-- Op het beginscherm zetten = spelen zonder adresbalk (iPhone kent geen volledig scherm voor webpagina's) -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0d1017" />
   <title>FIETS! — Tour de Terry</title>
@@ -258,7 +263,13 @@
     body.mobile .subtitle { font-size: 15px; padding: 0 18px; text-align: center; }
     body.mobile #hud-keys { bottom: max(8px, env(safe-area-inset-bottom)); }
     body.mobile #hud-jump-hint { font-size: 11px; }
-    body.mobile #hud-dist { top: 50px; font-size: 26px; } /* onder de pauze/stop-knoppen */
+    body.mobile #hud-dist { top: calc(max(10px, env(safe-area-inset-top)) + 40px); font-size: 26px; } /* onder de pauze/stop-knoppen */
+    /* Als app op het beginscherm (iPhone) loopt het beeld onder de statusbalk en
+       langs de notch: HUD binnen de veilige zone (env = 0 in de browser). */
+    body.mobile #hud-speed { top: max(22px, env(safe-area-inset-top)); left: max(26px, env(safe-area-inset-left)); }
+    body.mobile #hud-power { top: calc(max(22px, env(safe-area-inset-top)) + 70px); left: max(26px, env(safe-area-inset-left)); }
+    body.mobile #hud-right { top: max(24px, env(safe-area-inset-top)); right: max(26px, env(safe-area-inset-right)); }
+    body.mobile #hud-item { left: max(26px, env(safe-area-inset-left)); bottom: max(30px, env(safe-area-inset-bottom)); }
     /* uitleg onderin verdwijnt na een paar seconden (vrij zicht op het stuur) */
     body.mobile #hud-keys { animation: hintout 0.8s 8s forwards; }
     @keyframes hintout { to { opacity: 0; visibility: hidden; } }
@@ -267,8 +278,8 @@
       body.mobile #hud-speed b { font-size: 34px; }
       body.mobile #hud-speed { font-size: 13px; }
       body.mobile #hud-power { transform: scale(0.78); transform-origin: top left; }
-      body.mobile #hud-dist { font-size: 15px; top: 58px; left: auto; right: 12px; transform: none; }
-      body.mobile #hud-right { transform: scale(0.72); transform-origin: top right; top: 84px; right: 10px; }
+      body.mobile #hud-dist { font-size: 15px; top: calc(max(10px, env(safe-area-inset-top)) + 48px); left: auto; right: 12px; transform: none; }
+      body.mobile #hud-right { transform: scale(0.72); transform-origin: top right; top: calc(max(10px, env(safe-area-inset-top)) + 74px); right: 10px; }
       body.mobile #screen-gameover h1 { font-size: 30px; }
       body.mobile .go-row { font-size: 14px; }
     }
@@ -288,6 +299,7 @@
         <b>Tik of schud</b> springen<br>
         <small>Speelt staand en liggend</small>
       </div>
+      <div id="ios-tip" class="touch-help m-only hidden"><small>Zonder adresbalk spelen: tik op <b>Deel</b> en kies <b>Zet op beginscherm</b></small></div>
       <div class="controls d-only">
         <span class="keys"><span class="key">W</span><span class="key">S</span><span class="or">of</span><span class="key">I</span><span class="key">K</span></span>
         <span class="lbl">Harder / zachter trappen</span>

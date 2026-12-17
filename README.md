@@ -41,6 +41,8 @@ Staand en liggend, altijd met de ik-camera:
 
 Elke vinger kiest na een paar pixels een richting, dus met twee duimen kun je tegelijk sturen en trappen. Op de telefoon staat de beeldkwaliteit standaard op laag, met minder pixels, een kleinere schaduwkaart en in de veldrit minder rijen publiek. Bij de eerste tik gaat het scherm op volledig (Android) en blijft het aan tijdens het spelen.
 
+**Zonder adresbalk:** op Android vraagt het spel bij een tik om volledig scherm. Een iPhone kent geen volledig scherm voor webpagina's; daar zet je het spel op je beginscherm (Deel → Zet op beginscherm). Dan start het als app, zonder browserbalken. Het titelscherm geeft die tip zelf. Het spel heeft daarvoor een web-app-manifest en eigen iconen (`public/manifest.webmanifest`, `public/icons/`).
+
 Schudden gebruikt de bewegingssensor. Op een iPhone vraagt die eerst toestemming en werkt hij alleen via https (bijvoorbeeld GitHub Pages), niet via `http://<ip>:5173` op je wifi. Tikken werkt altijd. Testen op een computer: `?mobile` achter de url.
 
 ## Spel

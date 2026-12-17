@@ -36,18 +36,30 @@ let wakeLock = null;
 async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* niet ondersteund */ }
 }
-// Eerste tik: geluid, schudden (iOS vraagt toestemming), volledig scherm en
-// scherm aan laten. Moet binnen een tik gebeuren.
+// Gestart vanaf het beginscherm (als app): dan is er al geen adresbalk.
+const STANDALONE = navigator.standalone === true ||
+  matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// Volledig scherm (Android): bij elke tik in de menu's opnieuw proberen, dus
+// ook als je het onderweg verlaat. Een iPhone kent dit niet (zie ios-tip).
+function goFullscreen() {
+  if (!IS_MOBILE || STANDALONE || document.fullscreenElement) return;
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+}
+// Eerste tik: geluid, schudden (iOS vraagt toestemming) en scherm aan laten.
+// Moet binnen een tik gebeuren.
 function unlockMobile() {
+  goFullscreen();
   if (mobileReady) return;
   mobileReady = true;
   sfx.ensure();
   touch.enableMotion();
-  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
   keepAwake();
 }
 if (IS_MOBILE) {
   document.body.classList.add('mobile');
+  // iPhone in de browser: uitleg hoe je zonder adresbalk speelt
+  if (IS_IOS && !STANDALONE) document.getElementById('ios-tip').classList.remove('hidden');
   touch.attach(renderer.domElement);
   document.getElementById('hud-jump-hint').textContent = 'sleep ↔ sturen · sleep ↕ vermogen · tik of schud = springen';
   document.getElementById('item-hint').textContent = 'tik = power-up';
