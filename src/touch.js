@@ -130,8 +130,16 @@ export const touch = new TouchInput();
 // (anders zie je in een smal, staand scherm maar een reepje baan). Geeft de
 // verticale FOV voor three.js.
 const H_PORTRAIT = 70;
+// Liggend op een (breed) telefoonscherm: horizontaal hooguit H_MAX graden,
+// anders kijk je bijna als door een visoog en moet er veel meer getekend
+// worden (publiek, bomen, renners).
+const H_MAX = 100;
 export function fitFov(vfov, aspect) {
-  if (aspect >= 1) return vfov;
+  if (aspect >= 1) {
+    if (!IS_MOBILE) return vfov;
+    const vMax = (2 * Math.atan(Math.tan((H_MAX * Math.PI) / 360) / aspect) * 180) / Math.PI;
+    return Math.min(vfov, vMax);
+  }
   const v = (2 * Math.atan(Math.tan((H_PORTRAIT * Math.PI) / 360) / aspect) * 180) / Math.PI;
   return Math.min(108, Math.max(vfov, v));
 }

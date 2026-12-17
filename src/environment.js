@@ -39,7 +39,7 @@ export class Atmosphere {
     scene.add(new THREE.HemisphereLight(amb.hemiSky, amb.hemiGnd, amb.hemiI * 0.35));
     this.sun = new THREE.DirectionalLight(amb.sun, amb.sunI * 1.15);
     this.sun.castShadow = true;
-    const sm = IS_MOBILE ? 2048 : 4096; // telefoon: kleinere schaduwkaart
+    const sm = IS_MOBILE ? 1024 : 4096; // telefoon: kleinere schaduwkaart
     this.sun.shadow.mapSize.set(sm, sm);
     this.sun.shadow.bias = -0.0002;
     this.sun.shadow.normalBias = 0.04;

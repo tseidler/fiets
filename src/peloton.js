@@ -3,7 +3,8 @@
 // koersgedrag zit in botBrain.js. Hier: opstelling, beweging, sprongen,
 // valpartijen, uit-de-wind-rijden, duwen bij contact en het klassement.
 import { CHARACTERS, BOTS, BIKES } from './data.js';
-import { buildRig } from './models.js';
+import { IS_MOBILE } from './touch.js';
+import { buildRig, setDetail } from './models.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy, packDraft, powerFor } from './physics.js';
 import { newBrain, decide, BOT_STEER } from './botBrain.js';
 
@@ -84,6 +85,7 @@ export class Peloton {
       const bike = c.previewBike ? BIKES.find((b) => b.id === c.previewBike) : rng.pick(raceBikes);
       const bot = new Bot(c, bike, rng.fork(10 + i), startZ + grid[i][0], grid[i][1]);
       bot.y = terrain.heightAt(bot.z);
+      if (IS_MOBILE) bot.rig.traverse((o) => { o.castShadow = false; }); // telefoon: zie cxField.js
       scene.add(bot.rig);
       this.place(bot, 0);
       return bot;
@@ -254,6 +256,7 @@ export class Peloton {
       const p = b.rig.position;
       const dx = p.x - cam.x, dy = p.y + 1.1 - cam.y, dz = p.z - cam.z;
       b.rig.visible = dx * dx + dy * dy + dz * dz > radius * radius;
+      if (IS_MOBILE) setDetail(b.rig, cam); // telefoon: kleine onderdelen alleen dichtbij
     }
   }
 

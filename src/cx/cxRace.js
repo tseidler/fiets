@@ -68,6 +68,9 @@ export class CxRace {
     this.field = new CxField(this.scene, this.track, char, rng.fork(4), LAPS);
     const st = this.field.playerStart;
     this.player = new CxRider(this.track, char, bike, st.s, st.x, (type, data) => this.onRiderEvent(type, data));
+    // Telefoon: alleen je eigen renner werpt schaduw (de schaduwpass tekent
+    // anders alle linten, hekken, kramen en de brug nog een keer).
+    if (IS_MOBILE) this.scene.traverse((o) => { if (o.isMesh || o.isInstancedMesh) o.castShadow = false; });
     this.scene.add(this.player.rig);
     this.fpCam = new FirstPersonCam(this.camera, this.player.rig, this.atmo.sun);
 

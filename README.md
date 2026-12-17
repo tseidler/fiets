@@ -39,7 +39,7 @@ Staand en liggend, altijd met de ik-camera:
 | **Tikken** of **schudden** | Springen |
 | **Tik op het power-up-vak** | Power-up gebruiken |
 
-Elke vinger kiest na een paar pixels een richting, dus met twee duimen kun je tegelijk sturen en trappen. Op de telefoon staat de beeldkwaliteit standaard op laag, met minder pixels, een kleinere schaduwkaart en in de veldrit minder rijen publiek. Bij de eerste tik gaat het scherm op volledig (Android) en blijft het aan tijdens het spelen.
+Elke vinger kiest na een paar pixels een richting, dus met twee duimen kun je tegelijk sturen en trappen. Op de telefoon tekent het spel een lichtere versie: direct naar het scherm zonder nabewerking (geen AO, bloom of kleurcorrectie), minder pixels, een kleinere schaduwkaart waarin alleen je eigen renner schaduw werpt, kleine onderdelen van tegenstanders alleen van dichtbij, en liggend een begrensde kijkhoek. In de wegrace staat de mist iets dichterbij en wordt decor daarachter niet getekend; in de veldrit zijn er minder rijen publiek en grotere bomentegels. Bij de eerste tik gaat het scherm op volledig (Android) en blijft het aan tijdens het spelen.
 
 **Zonder adresbalk:** op Android vraagt het spel bij een tik om volledig scherm. Een iPhone kent geen volledig scherm voor webpagina's; daar zet je het spel op je beginscherm (Deel → Zet op beginscherm). Dan start het als app, zonder browserbalken. Het titelscherm geeft die tip zelf. Het spel heeft daarvoor een web-app-manifest en eigen iconen (`public/manifest.webmanifest`, `public/icons/`).
 

@@ -8,7 +8,7 @@
 // volgt de grond de GPS-hoogtes van de ronde en wordt de kuil vanzelf een kom.
 import * as THREE from 'three';
 import { tex } from '../groundMaterial.js';
-import { decorTemplates, windUniforms } from '../envModels.js';
+import { decorTemplates, windUniforms, mergeStatic } from '../envModels.js';
 import { buildModelBike } from '../bikeModels.js';
 import { BIKES } from '../data.js';
 import { PIT } from './track.js';
@@ -564,7 +564,8 @@ export class CxWorld {
   // kuil, bij start/finish en rond de brug staan veel meer rijen.
   buildCrowd() {
     const t = this.track, R = this.rand;
-    const specs = decorTemplates('spectators_lo');
+    // telefoon: zes modellen i.p.v. twintig (elk model = drie draw calls per tegel)
+    const specs = this.lite ? decorTemplates('spectators_lo').filter((_, i) => i % 3 === 0).slice(0, 6) : decorTemplates('spectators_lo');
     const front = new Map(); // tegel → plaatsingen
     const back = []; // {x, y, z, rot, scale, jacket, skin, up, hat}
     const p = {}, c = {};
@@ -803,7 +804,8 @@ export class CxWorld {
         const s1 = 0.85 + R() * 0.4;
         sc.set(s1, s1 * (0.9 + R() * 0.25), s1);
         m.compose(new THREE.Vector3(px, this.groundAt(px, pz) - 0.1, pz), q, sc);
-        const key = `${Math.floor(px / TREE_TILE)},${Math.floor(pz / TREE_TILE)}`;
+        const tile = this.lite ? TREE_TILE * 2 : TREE_TILE; // telefoon: grotere tegels, minder draw calls
+        const key = `${Math.floor(px / tile)},${Math.floor(pz / tile)}`;
         if (!tiles.has(key)) tiles.set(key, []);
         tiles.get(key).push({ tpl, matrix: m.clone() });
       }
@@ -811,8 +813,10 @@ export class CxWorld {
     this.treeTiles = [];
     for (const [key, list] of tiles) {
       const [i, j] = key.split(',').map(Number);
-      const g = instance(list, this.snow ? { mat: snowy } : {});
-      g.userData.center = new THREE.Vector3((i + 0.5) * TREE_TILE, 0, (j + 0.5) * TREE_TILE);
+      // telefoon: bomen zonder schaduw (het zwaarste deel van de schaduwpass)
+      const g = instance(list, { mat: this.snow ? snowy : (m) => m, shadow: !this.lite });
+      const tile = this.lite ? TREE_TILE * 2 : TREE_TILE;
+      g.userData.center = new THREE.Vector3((i + 0.5) * tile, 0, (j + 0.5) * tile);
       this.scene.add(g);
       this.treeTiles.push(g);
     }
@@ -1023,6 +1027,9 @@ export class CxWorld {
       [0x222222, 'FIETS!'], [0x8e44ad, 'KETTINGKRACHT']];
     const cxBikes = BIKES.filter((bk) => bk.type === 'cx');
     const w = {}, cc = {};
+    // Reservefietsen: statisch decor, dus samengevoegd tot één mesh per
+    // materiaal (een fiets is ~45 losse onderdelen = draw calls).
+    const pitBikes = new THREE.Group();
     let i = 0;
     for (let s = s0 + 2; s <= s0 + want - 2; s += 5, i++) {
       const k = t.idx(s);
@@ -1046,8 +1053,7 @@ export class CxWorld {
         t.toWorld(s + off, side * (half + 5.4), cc);
         bike.position.set(cc.x, this.groundAt(cc.x, cc.z) + 0.02, cc.z);
         bike.rotation.y = t.sample(s, {}).yaw + (R() - 0.5) * 0.1;
-        bike.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-        this.scene.add(bike);
+        pitBikes.add(bike);
       }
       if (i % 2 === 0) {
         t.toWorld(s + 2, side * (half + 6.8), w);
@@ -1055,6 +1061,7 @@ export class CxWorld {
         this.placeFacing(makeWasher(), w.x, w.z, cc.x, cc.z, 0);
       }
     }
+    if (pitBikes.children.length) this.scene.add(mergeStatic(pitBikes));
     // de pitstrook zelf: aarde langs de baan, met een lint aan de buitenkant
     const pos = [];
     const a = {}, b = {}, c2 = {}, d = {};
@@ -1154,7 +1161,7 @@ export class CxWorld {
     this._tileT = 10;
     for (const g of this.treeTiles ?? []) {
       const c = g.userData.center;
-      g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < (this.lite ? TREE_VIEW * 0.7 : TREE_VIEW);
+      g.visible = Math.hypot(c.x - camPos.x, c.z - camPos.z) < (this.lite ? TREE_VIEW * 0.75 : TREE_VIEW);
     }
     for (const g of this.fanTiles ?? []) {
       const c = g.userData.center;

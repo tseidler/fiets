@@ -92,6 +92,11 @@ export class Race {
     this.fpCam = new FirstPersonCam(this.camera, this.rig, this.env.sun);
     // Computer-renners op de startlijn rond de speler (eigen RNG-stream 4).
     this.peloton = new Peloton(this.scene, this.terrain, this.world, rng.fork(4), this.stage, char, this.startZ);
+    // Telefoon: alleen je eigen renner werpt schaduw (zie cxRace.js).
+    if (IS_MOBILE) {
+      this.scene.traverse((o) => { if (o.isMesh || o.isInstancedMesh) o.castShadow = false; });
+      this.rig.traverse((o) => { if (o.isMesh) o.castShadow = !o.userData.noShadow; });
+    }
     this.draft = 1;
     this.place = 0; // finishplek (0 = nog niet binnen)
 

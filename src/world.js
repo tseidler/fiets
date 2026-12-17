@@ -12,6 +12,7 @@ import { cobbleMaterial, groundMaterial, roadMaterial, shoulderMaterial } from '
 
 import { ROAD_W, zoneWidth, rampWidth } from './terrain.js';
 import { RNG } from './rng.js';
+import { IS_MOBILE } from './touch.js';
 export { ROAD_W };
 
 function canvasTexture(w, h, draw) {
@@ -283,16 +284,20 @@ class Scroller {
       scene.add(obj);
       const z = startZ + i * spacing;
       placeFn(obj, z, i);
-      this.items.push({ obj, z });
+      this.items.push({ obj, z, vis: obj.visible });
     }
   }
 
-  update(playerZ, behind = 35) {
+  // ahead: verder vooruit dan dit (m) niet tekenen. placeFn zet zelf
+  // `visible` (uitdunnen per zone); dat bewaren we in it.vis.
+  update(playerZ, behind = 35, ahead = Infinity) {
     for (const it of this.items) {
       if (it.z < playerZ - behind) {
         it.z += this.total;
         this.placeFn(it.obj, it.z);
+        it.vis = it.obj.visible;
       }
+      if (ahead !== Infinity) it.obj.visible = it.vis && it.z - playerZ < ahead;
     }
   }
 }
@@ -835,7 +840,11 @@ export class World {
     terrain.widthFn = (z) => this.course.widthAt(z);
 
     scene.background = new THREE.Color(ambiance.sky);
-    scene.fog = new THREE.Fog(ambiance.fog, ambiance.fogNear, ambiance.fogFar);
+    // Telefoon: mist iets dichterbij, en decor voorbij de mistgrens wordt
+    // niet getekend (het is daar toch al volledig in de mist opgelost).
+    const fogFar = IS_MOBILE ? ambiance.fogNear + (ambiance.fogFar - ambiance.fogNear) * 0.7 : ambiance.fogFar;
+    this.viewAhead = IS_MOBILE ? fogFar : Infinity;
+    scene.fog = new THREE.Fog(ambiance.fog, ambiance.fogNear, fogFar);
     this.cloudColor = ambiance.id === 'grijs' ? 0xe8ecf0 : 0xffffff;
     this.ambianceId = ambiance.id;
 
@@ -2305,21 +2314,22 @@ export class World {
     this.shoulders.update(playerZ, 80);
     this.roadTexts.update(playerZ, 30);
     this.grassChunks.update(playerZ, 80);
-    this.trees.update(playerZ, 45);
-    this.shrubs.update(playerZ, 40);
-    if (this.forests) this.forests.update(playerZ, 120);
-    this.sunflowers.update(playerZ, 60);
-    this.spectators.update(playerZ);
-    this.hedges.update(playerZ, 20);
+    const va = this.viewAhead;
+    this.trees.update(playerZ, 45, va);
+    this.shrubs.update(playerZ, 40, va);
+    if (this.forests) this.forests.update(playerZ, 120, va);
+    this.sunflowers.update(playerZ, 60, va);
+    this.spectators.update(playerZ, 35, va);
+    this.hedges.update(playerZ, 20, va);
     this.grass.update(playerZ, time);
     windUniforms.uTime.value = time;
-    this.houses.update(playerZ, 60);
-    this.vehicles.update(playerZ, 50);
+    this.houses.update(playerZ, 60, va);
+    this.vehicles.update(playerZ, 50, va);
     // 200 m: dekt het banner-snap-venster (tot 176 m vóór de raster-z), anders
     // despawnt een vooruit-gesnapte zone-boog zichtbaar vlak voor de speler.
     this.arches.update(playerZ, 200);
     this.kmSigns.update(playerZ);
-    for (const r of this.propRows) r.update(playerZ, 60);
+    for (const r of this.propRows) r.update(playerZ, 60, va);
     this.bergSigns.update(playerZ);
     // Titelscherm: alleen decor, geen obstakels of power-ups op de weg.
     if (this.gameplay !== false) {

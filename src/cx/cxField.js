@@ -10,6 +10,8 @@
 // Contact: wie achterop een ander rijdt, wordt afgeremd (geen val).
 import { CHARACTERS, BOTS, BIKES } from '../data.js';
 import { CxRider, BRAKE_DECEL } from './cxRider.js';
+import { IS_MOBILE } from '../touch.js';
+import { setDetail } from '../models.js';
 
 // Startvak achter de streep: [meter achter de streep, zijwaarts].
 const GRID = [[4, 3], [4, 1], [4, -1], [4, -3], [7, 2], [7, 0], [7, -2], [10, 0]];
@@ -35,6 +37,9 @@ export class CxField {
         brave: 0.88 + rng.next() * 0.14, // durf in de bochten
         bias: (rng.next() - 0.5) * 1.6, // voorkeurspositie op rechte stukken
       };
+      // telefoon: tegenstanders werpen geen schaduw (elke renner is tientallen
+      // onderdelen; met schaduw wordt alles twee keer getekend)
+      if (IS_MOBILE) bot.rig.traverse((o) => { o.castShadow = false; });
       scene.add(bot.rig);
       bot.pose(0);
       bot.place(0);
@@ -136,6 +141,7 @@ export class CxField {
       const p = b.rig.position;
       const dx = p.x - cam.x, dy = p.y + 1.1 - cam.y, dz = p.z - cam.z;
       b.rig.visible = dx * dx + dy * dy + dz * dz > radius * radius;
+      if (IS_MOBILE) setDetail(b.rig, cam); // telefoon: kleine onderdelen alleen dichtbij
     }
   }
 }

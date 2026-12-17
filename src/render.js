@@ -148,6 +148,19 @@ export class PostFX {
   constructor(renderer, scene, camera, grade) {
     this.renderer = renderer;
     this.quality = getQuality();
+    // Telefoon: direct naar het scherm, zonder HDR-tussenbuffer (16 bit,
+    // 4× MSAA) en zonder de twee extra schermvullende passes (tone mapping,
+    // kleurcorrectie): dat kost op een telefoon vooral geheugenbandbreedte.
+    // De renderer doet de tone mapping dan zelf in de materialen.
+    this.direct = IS_MOBILE;
+    this.scene = scene;
+    this.camera = camera;
+    if (this.direct) {
+      this.quality = 'laag'; // o.a. geen 3D-gras in de wegrace
+      this.scale = 1;
+      this.resize();
+      return;
+    }
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, rt);
@@ -185,6 +198,7 @@ export class PostFX {
   }
 
   applyQuality() {
+    if (this.direct) return;
     const high = this.quality === 'hoog';
     this.gtao.enabled = high;
     this.bloom.enabled = high;
@@ -193,6 +207,7 @@ export class PostFX {
   }
 
   toggleQuality() {
+    if (this.direct) return this.quality; // telefoon: altijd de directe, lichte weergave
     this.quality = this.quality === 'hoog' ? 'laag' : 'hoog';
     localStorage.setItem(QUALITY_KEY, this.quality);
     this.applyQuality();
@@ -210,6 +225,7 @@ export class PostFX {
     const pr = Math.min(window.devicePixelRatio, 2, Math.sqrt(budget / (w * h))) * this.scale;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
+    if (this.direct) return;
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.composer.setPixelRatio(1);
     this.composer.setSize(size.x, size.y);
@@ -233,13 +249,16 @@ export class PostFX {
   }
 
   render() {
-    this.composer.render();
+    if (this.direct) this.renderer.render(this.scene, this.camera);
+    else this.composer.render();
   }
 
   dispose() {
-    this.composer.dispose();
-    this.gtao.dispose();
-    this.bloom.dispose();
+    if (!this.direct) {
+      this.composer.dispose();
+      this.gtao.dispose();
+      this.bloom.dispose();
+    }
     // Pixelratio terug voor de showroom.
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);

@@ -511,6 +511,29 @@ export function buildRig(char, bike) {
 // Ruimt geometrie, materialen en textures op, maar slaat alles over dat met
 // userData.shared gemarkeerd is (de gecachte textures uit textures.js).
 // World-textures hebben die vlag niet en worden dus wél gedisposed.
+// Detailniveau op afstand (telefoon): kleine onderdelen van een renner +
+// fiets (handen, pedalen, bril, kettingdelen... met een omhullende bol onder
+// DETAIL_R m) zie je verderop toch niet, maar elk is een draw call.
+// setDetail(rig, camPos) verbergt ze verder dan DETAIL_DIST m van de camera.
+const DETAIL_R = 0.12, DETAIL_DIST = 20;
+export function setDetail(rig, cam) {
+  let parts = rig.userData.smallParts;
+  if (!parts) {
+    parts = rig.userData.smallParts = [];
+    rig.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const s = o.getWorldScale(new THREE.Vector3()).x / (rig.scale.x || 1);
+      if (o.geometry.boundingSphere.radius * s < DETAIL_R) parts.push(o);
+    });
+  }
+  const p = rig.position;
+  const near = (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 < DETAIL_DIST * DETAIL_DIST;
+  if (near === rig.userData.detailNear) return;
+  rig.userData.detailNear = near;
+  for (const o of parts) o.visible = near;
+}
+
 export function disposeObject(root) {
   root.traverse((o) => {
     // InstancedMesh.dispose() vuurt het dispose-event dat de renderer nodig
