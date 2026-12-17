@@ -91,7 +91,7 @@ class TrackIndex {
 // (asfalt rond start/finish) en aLat (m zijwaarts van de baanas, voor de
 // bandensporen). Het zandprofiel (kluiten en sporen) zit alleen in de
 // belichting (bump op de normaal): je voelt het niet en de camera blijft rustig.
-function cxGroundMaterial() {
+function cxGroundMaterial(snow = false) {
   const mat = new THREE.MeshStandardMaterial({
     map: tex('gras_albedo.jpg', true, 2),
     normalMap: tex('gras_normal.png', false, 2),
@@ -104,20 +104,25 @@ function cxGroundMaterial() {
     tDirt: { value: tex('aarde_albedo.jpg', true) },
     tAsph: { value: tex('asfalt_albedo.jpg', true) },
     tMacro: { value: tex('blad_ruis_albedo.jpg', false) },
+    uSnow: { value: snow ? 1 : 0 },
   };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aTrack; attribute float aSand; attribute float aAsph; attribute float aLat;
-        varying float vTrack; varying float vSand; varying float vAsph; varying float vLat; varying vec3 vGWP;`)
+        varying float vTrack; varying float vSand; varying float vAsph; varying float vLat; varying vec3 vGWP;
+        varying float vUpN;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         vGWP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vUpN = normalize(objectNormal).y;
         vTrack = aTrack; vSand = aSand; vAsph = aAsph; vLat = aLat;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vTrack; varying float vSand; varying float vAsph; varying float vLat; varying vec3 vGWP;
+        varying float vUpN;
         uniform sampler2D tDry, tDirt, tAsph, tMacro;
+        uniform float uSnow;
         // zelfde als perturbNormalArb van three (bumpmap), voor een berekende hoogte
         vec3 cxBump(vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection) {
           vec3 vSigmaX = normalize(dFdx(surf_pos.xyz));
@@ -164,12 +169,32 @@ function cxGroundMaterial() {
         vec3 asphCol = texture2D(tAsph, vGWP.xz / 4.0).rgb * (0.85 + 0.25 * mMid);
         col = mix(col, asphCol, asp);
         col *= 0.88 + 0.24 * mBig;
+        // Sneeuw: dicht pak naast de baan (dunner op steile wanden), op de
+        // baan uitgereden modder met grijze slurrie in de sporen, asfalt nat.
+        float snowN = 0.0;
+        if (uSnow > 0.5) {
+          float level = smoothstep(0.55, 0.85, vUpN); // ('flat' is gereserveerd in GLSL)
+          float off = (1.0 - tr) * (1.0 - asp);
+          snowN = off * mix(0.55, 1.0, level) * smoothstep(0.15, 0.45, 0.55 * mMid + 0.45 * mFine + 0.35);
+          vec3 snowCol = vec3(0.9, 0.93, 0.97) * (0.92 + 0.1 * mFine);
+          col = mix(col, snowCol, snowN);
+          float slush = tr * (1.0 - asp) * (0.25 + 0.5 * clump) * (0.6 + 0.4 * ruts);
+          col = mix(col, vec3(0.5, 0.48, 0.47), slush * 0.7);
+          col *= 1.0 - asp * 0.25; // nat asfalt: donkerder
+          // sneeuwranden langs de baan
+          float edge = smoothstep(0.05, 0.35, tr) * smoothstep(0.95, 0.6, tr) * (1.0 - asp);
+          col = mix(col, snowCol * 0.95, edge * 0.55);
+        }
         diffuseColor.rgb *= col;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         normal = cxBump(-vViewPosition, normal, vec2(dFdx(cxH), dFdy(cxH)) * 0.9, faceDirection);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.95, sd);
-        roughnessFactor = mix(roughnessFactor, 0.8, smoothstep(0.2, 0.8, vAsph));`);
+        roughnessFactor = mix(roughnessFactor, 0.8, smoothstep(0.2, 0.8, vAsph));
+        if (uSnow > 0.5) {
+          roughnessFactor = mix(roughnessFactor, 0.62, snowN);
+          roughnessFactor = mix(roughnessFactor, 0.35, smoothstep(0.2, 0.8, vAsph)); // nat
+        }`);
   };
   mat.customProgramCacheKey = () => 'cx-ground';
   return mat;
@@ -224,7 +249,7 @@ function bannerTexture() {
 
 // Instancing van decor-templates (gedeelde geometrie en materialen): per mesh
 // van het template één InstancedMesh. placements: [{tpl, matrix}].
-function instance(placements, { shadow = true } = {}) {
+function instance(placements, { shadow = true, mat = (m) => m } = {}) {
   const g = new THREE.Group();
   const byTpl = new Map();
   for (const p of placements) {
@@ -236,7 +261,7 @@ function instance(placements, { shadow = true } = {}) {
     tpl.updateMatrixWorld(true);
     tpl.traverse((o) => {
       if (!o.isMesh) return;
-      const im = new THREE.InstancedMesh(o.geometry, o.material, mats.length);
+      const im = new THREE.InstancedMesh(o.geometry, mat(o.material), mats.length);
       mats.forEach((pm, i) => im.setMatrixAt(i, m.multiplyMatrices(pm, o.matrixWorld)));
       im.castShadow = shadow;
       im.receiveShadow = true;
@@ -247,10 +272,36 @@ function instance(placements, { shadow = true } = {}) {
   return g;
 }
 
+// Sneeuw op bomen: een kopie van het materiaal die naar boven gerichte
+// vlakken wit maakt (de originelen deelt de gewone race). Per origineel één
+// kopie; de kopie houdt userData.shared, dus de gedeelde texturen blijven.
+const snowyCache = new Map();
+function snowy(m) {
+  if (Array.isArray(m)) return m.map(snowy);
+  if (snowyCache.has(m)) return snowyCache.get(m);
+  const c = m.clone();
+  const prev = m.onBeforeCompile;
+  c.onBeforeCompile = (sh, r) => {
+    prev?.call(c, sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vSnowUp;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvSnowUp = normalize(objectNormal).y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vSnowUp;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.97), smoothstep(0.25, 0.75, vSnowUp) * 0.8);`);
+  };
+  c.customProgramCacheKey = () => `${m.customProgramCacheKey ? m.customProgramCacheKey() : ''}|snowy`;
+  snowyCache.set(m, c);
+  return c;
+}
+
 export class CxWorld {
-  constructor(scene, track) {
+  // opts.snow: sneeuwversie (witte grond en bomen, zie cxGroundMaterial/snowy).
+  constructor(scene, track, opts = {}) {
     this.scene = scene;
     this.track = track;
+    this.snow = !!opts.snow;
     this.rand = makeRand(20260104);
     const b = track.bridge;
     const notBridge = (k) => !(b && track.onBridge(k * track.step));
@@ -392,7 +443,7 @@ export class CxWorld {
     geo.setAttribute('aLat', new THREE.BufferAttribute(aLat, 1));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, cxGroundMaterial());
+    const mesh = new THREE.Mesh(geo, cxGroundMaterial(this.snow));
     mesh.receiveShadow = true;
     this.scene.add(mesh);
     this.ground = mesh;
@@ -691,7 +742,7 @@ export class CxWorld {
     this.treeTiles = [];
     for (const [key, list] of tiles) {
       const [i, j] = key.split(',').map(Number);
-      const g = instance(list);
+      const g = instance(list, this.snow ? { mat: snowy } : {});
       g.userData.center = new THREE.Vector3((i + 0.5) * TREE_TILE, 0, (j + 0.5) * TREE_TILE);
       this.scene.add(g);
       this.treeTiles.push(g);
@@ -712,7 +763,7 @@ export class CxWorld {
         m.compose(new THREE.Vector3(px, this.groundAt(px, pz) - 1, pz), q, sc);
         out.push({ tpl: rand[Math.floor(R() * rand.length)], matrix: m.clone() });
       }
-      this.scene.add(instance(out, { shadow: false }));
+      this.scene.add(instance(out, this.snow ? { shadow: false, mat: snowy } : { shadow: false }));
     }
   }
 
@@ -756,7 +807,7 @@ export class CxWorld {
       mesh.receiveShadow = receive;
       this.scene.add(mesh);
     };
-    mk(deck, new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9, side: THREE.DoubleSide }));
+    mk(deck, new THREE.MeshStandardMaterial({ color: this.snow ? 0x8a8d92 : 0x4a4d52, roughness: 0.9, side: THREE.DoubleSide }));
     // doeken vangen zelf geen schaduw (anders vlekkerige schaduw-acne)
     mk(side.pos, new THREE.MeshStandardMaterial({ map: bannerTexture(), roughness: 0.8 }), side.uv, false);
     // Steiger: palen om de 2 m aan beide kanten, kruisverbanden, leuning.

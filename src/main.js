@@ -15,7 +15,8 @@ import { sfx } from './audio.js';
 // Parcours-opties: index 0 = oneindig gegenereerd, daarna de vaste etappes en
 // als laatste de veldrit (cx/).
 const CX_OPTION = { cx: true, name: 'Zonhoven', sub: 'Veldrit · De Kuil' };
-const STAGE_OPTIONS = [null, ...STAGES, CX_OPTION];
+const CX_SNOW = { cx: true, snow: true, name: 'Zonhoven ❄', sub: 'Veldrit · sneeuw' };
+const STAGE_OPTIONS = [null, ...STAGES, CX_OPTION, CX_SNOW];
 const TYPE_LABELS = { vlak: 'VLAK', heuvel: 'HEUVELS', berg: 'BERGRIT' };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -61,7 +62,7 @@ function colorSwatch(color, type) {
 }
 
 // Bovenaanzicht van de veldritronde voor het kaartje.
-function drawLapOutline(canvas, pts) {
+function drawLapOutline(canvas, pts, color = '#ffd600') {
   const g = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -78,7 +79,7 @@ function drawLapOutline(canvas, pts) {
     if (i) g.lineTo(X, Y); else g.moveTo(X, Y);
   });
   g.closePath();
-  g.strokeStyle = '#ffd600';
+  g.strokeStyle = color;
   g.lineWidth = 2;
   g.stroke();
 }
@@ -117,8 +118,8 @@ function renderCards() {
       card.innerHTML =
         `<div class="stage-profile"><canvas width="196" height="60"></canvas></div>` +
         `<h3>${item.name}</h3><div class="card-title">${item.sub}</div>` +
-        `<p class="stage-meta">${(CX_TRACK_DATA.lap_m / 1000).toFixed(2)} km per ronde · zandkuil · brug · <b class="stage-type cx">VELDRIT</b></p>`;
-      drawLapOutline(card.querySelector('canvas'), CX_TRACK_DATA.points);
+        `<p class="stage-meta">${(CX_TRACK_DATA.lap_m / 1000).toFixed(2)} km per ronde · ${item.snow ? 'glad, sneeuw' : 'zandkuil · brug'} · <b class="stage-type cx">VELDRIT</b></p>`;
+      drawLapOutline(card.querySelector('canvas'), CX_TRACK_DATA.points, item.snow ? '#e6f2ff' : '#ffd600');
     } else if (item === null) {
       // Willekeurig gegenereerd parcours (dobbelsteen).
       card.innerHTML = `<div class="stage-profile dice">🎲</div><h3>Willekeurig</h3><div class="card-title">Oneindig parcours</div><p class="stage-meta">Elke rit een uniek parcours — hoe ver kom jij?</p>`;
@@ -222,7 +223,7 @@ function startRace() {
     },
   };
   race = opt?.cx
-    ? new CxRace(renderer, CHARACTERS[charIdx], BIKES[bikeIdx], callbacks)
+    ? new CxRace(renderer, CHARACTERS[charIdx], BIKES[bikeIdx], callbacks, { snow: !!opt.snow })
     : new Race(renderer, CHARACTERS[charIdx], BIKES[bikeIdx], opt, callbacks);
   if (DEBUG) window.__race = race;
 }
@@ -230,7 +231,8 @@ function startRace() {
 // Uitslag van de veldrit: totaaltijd, rondetijden en records.
 function showCxResult(st) {
   const title = el('go-title');
-  title.textContent = st.place === 1 ? 'WINNAAR IN ZONHOVEN !' : `${st.place}e IN ZONHOVEN`;
+  const where = st.snow ? 'ZONHOVEN ❄' : 'ZONHOVEN';
+  title.textContent = st.place === 1 ? `WINNAAR IN ${where} !` : `${st.place}e IN ${where}`;
   title.classList.toggle('win', st.place <= 3);
   const laps = st.lapTimes.map((t, i) => `<div class="go-row"><span>Ronde ${i + 1}</span><b>${fmtLap(t)}${t === st.bestLap ? ' ⭐' : ''}</b></div>`).join('');
   el('go-stats').innerHTML =

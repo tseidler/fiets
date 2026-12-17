@@ -70,3 +70,13 @@ test('breedte verandert geleidelijk (trechter naar de brug, kuil, start)', () =>
   assert.ok(t.sample(b.s0 - 2).width < 4, 'vlak voor de brug al smal');
   assert.ok(t.sample(b.s0 - 40).width > 5.5, 'verder weg weer breed');
 });
+
+test('sneeuw: gladder (minder bochtsnelheid) en zwaarder dan zonder sneeuw', () => {
+  const snow = new CxTrack(data, { snow: true });
+  for (const s of [60, 900, 1500]) {
+    const a = t.sample(s, {}).surf, b = snow.sample(s, {}).surf;
+    assert.equal(a.id, b.id);
+    assert.ok(b.grip < a.grip && b.roll >= a.roll, `ondergrond ${a.id}`);
+  }
+  assert.ok(snow.cornerSpeed(2073, 2, 6.5) < t.cornerSpeed(2073, 2, 6.5));
+});

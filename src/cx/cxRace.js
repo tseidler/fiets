@@ -15,6 +15,7 @@ import { TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from '../physics.js';
 import { DustFX } from '../fx.js';
 import { FirstPersonCam, FP_FOV } from '../fpCam.js';
 import { sfx } from '../audio.js';
+import { Snowfall } from './snowfall.js';
 
 const LAPS = Math.max(1, Math.min(9, Number(new URLSearchParams(location.search).get('laps')) || 2));
 const REF_SPEED = 14;
@@ -26,6 +27,11 @@ const KEYMAP = {
 };
 const BEST_LAP_KEY = 'fiets.cx.bestLap';
 const BEST_TIME_KEY = 'fiets.cx.bestTime';
+// Sneeuwversie: lage winterzon, koel licht, de sneeuw kaatst blauwig-wit terug.
+const SNOW_AMBIANCE = {
+  id: 'winter', sky: 0xc9d6e3, fog: 0xd8e0ea, fogNear: 50, fogFar: 360, sun: 0xffe9d2, sunI: 1.15,
+  sunPos: [-36, 13, -22], hemiSky: 0xdfe8f2, hemiGnd: 0xe6ecf2, hemiI: 1.15, haze: 0.0026,
+};
 
 const el = (id) => document.getElementById(id);
 export const fmtLap = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -34,20 +40,24 @@ export const fmtLap = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padSta
 export const CX_TRACK_DATA = lapData;
 
 export class CxRace {
-  constructor(renderer, char, bike, cb) {
+  // opts.snow: sneeuwversie (glad, witte wereld, sneeuwval, eigen records).
+  constructor(renderer, char, bike, cb, opts = {}) {
     this.renderer = renderer;
+    this.snow = !!opts.snow;
+    this.recKey = this.snow ? '.snow' : '';
     this.char = char;
     this.bike = bike;
     this.cb = cb;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 4000);
-    this.track = new CxTrack(lapData);
+    this.track = new CxTrack(lapData, { snow: this.snow });
     const rng = new RNG((Date.now() ^ 0x5bd1e995) >>> 0);
-    this.ambiance = pickAmbiance(rng.fork(0));
+    this.ambiance = this.snow ? SNOW_AMBIANCE : pickAmbiance(rng.fork(0));
     this.atmo = new Atmosphere(renderer, this.scene, this.camera, this.ambiance);
     this.post = this.atmo.post;
-    this.world = new CxWorld(this.scene, this.track);
+    this.world = new CxWorld(this.scene, this.track, { snow: this.snow });
+    this.snowfall = this.snow ? new Snowfall(this.scene) : null;
     this.dust = new DustFX(this.scene);
     this.field = new CxField(this.scene, this.track, char, rng.fork(4), LAPS);
     const st = this.field.playerStart;
@@ -63,7 +73,7 @@ export class CxRace {
     this.raceStart = 0;
     this.keys = new Set();
     this.camMode = Math.min(2, Math.max(0, Number(localStorage.getItem('fiets.cam2')) || 0));
-    this.bestLap = Number(localStorage.getItem(BEST_LAP_KEY) || 0);
+    this.bestLap = Number(localStorage.getItem(BEST_LAP_KEY + this.recKey) || 0);
     this._lastLap = 0;
 
     this._w = {};
@@ -90,7 +100,7 @@ export class CxRace {
     this.hud.draft.classList.add('hidden');
     this.hud.best.textContent = this.bestLap ? `Beste ronde: ${fmtLap(this.bestLap)}` : '';
     this._hudPw = this._hudSt = -1;
-    this.toast(`VELDRIT ZONHOVEN — ${LAPS} ${LAPS === 1 ? 'ronde' : 'ronden'}`, 2400);
+    this.toast(`VELDRIT ZONHOVEN${this.snow ? ' ❄ SNEEUW' : ''} — ${LAPS} ${LAPS === 1 ? 'ronde' : 'ronden'}`, 2400);
 
     this._onKey = (e) => this.onKey(e);
     this._onKeyUp = (e) => this.keys.delete(e.code);
@@ -117,7 +127,7 @@ export class CxRace {
     } else if (type === 'lap') {
       if (!this.bestLap || data < this.bestLap) {
         this.bestLap = data;
-        localStorage.setItem(BEST_LAP_KEY, String(data));
+        localStorage.setItem(BEST_LAP_KEY + this.recKey, String(data));
         this.hud.best.textContent = `Beste ronde: ${fmtLap(data)}`;
       }
     }
@@ -194,8 +204,8 @@ export class CxRace {
       if (down) pl.engine.adjust(-TARGET_RATE_DOWN * dt);
       const steer = (this.held('left') ? 1 : 0) - (this.held('right') ? 1 : 0);
       pl.step(dt, { brake: down && pl.engine.target <= 0, steer }, this.time);
-      // Stof in het zand.
-      if (pl.surf?.id === 'sand' && pl.grounded && pl.speed > 2 && !pl.crashed) {
+      // Stof in het zand (in de sneeuw stuift er niets).
+      if (!this.snow && pl.surf?.id === 'sand' && pl.grounded && pl.speed > 2 && !pl.crashed) {
         this.track.toWorld(pl.s - 0.6, pl.x, this._w);
         this.dust.trail(dt, 2 + pl.speed * 0.6, this._w.x, this._w.y, this._w.z);
       }
@@ -214,6 +224,7 @@ export class CxRace {
     this.updateCamera(dt, p);
     this.atmo.centerSun(p.x + p.tx * 22, p.h, p.z + p.tz * 22);
     this.world.update(this.camera.position, this.time, dt);
+    this.snowfall?.update(this.time, this.camera.position);
     this.post.tick(dt);
     this.dust.update(dt);
     this.updateHud();
@@ -339,11 +350,12 @@ export class CxRace {
     this.field.finishOrder.push(pl);
     const place = this.field.finishOrder.length;
     const total = pl.lapTimes.reduce((a, b) => a + b, 0);
-    const bestTime = Number(localStorage.getItem(BEST_TIME_KEY) || 0);
+    const bestTime = Number(localStorage.getItem(BEST_TIME_KEY + this.recKey) || 0);
     const newBest = !bestTime || total < bestTime;
-    if (newBest) localStorage.setItem(BEST_TIME_KEY, String(total));
+    if (newBest) localStorage.setItem(BEST_TIME_KEY + this.recKey, String(total));
     this.cb.onGameOver({
       cx: true,
+      snow: this.snow,
       finished: true,
       place,
       field: this.field.bots.length + 1,
@@ -368,6 +380,7 @@ export class CxRace {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.post.resize();
+    this.snowfall?.resize();
   }
 
   dispose() {

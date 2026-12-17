@@ -19,8 +19,15 @@ export const SURF = {
   grass: { id: 'grass', roll: 5.5, grip: 7, rough: true },
   sand: { id: 'sand', roll: 15, grip: 4.5, rough: true },
 };
+// In de sneeuw: overal minder grip, gras en zand zwaarder, asfalt nat.
+export const SURF_SNOW = {
+  asphalt: { id: 'asphalt', roll: 2.2, grip: 7, rough: false },
+  grass: { id: 'grass', roll: 7.5, grip: 5.2, rough: true },
+  sand: { id: 'sand', roll: 16, grip: 3.8, rough: true },
+};
 // Index = waarde in S[]: 0 asfalt (start/finish), 1 gras, 2 zand.
 const SURF_LIST = [SURF.asphalt, SURF.grass, SURF.sand];
+const SURF_LIST_SNOW = [SURF_SNOW.asphalt, SURF_SNOW.grass, SURF_SNOW.sand];
 
 export const BRIDGE_CLEAR = 3.3; // m dek boven de onderste baan
 const BRIDGE_RAMP = 28; // m oprit aan elke kant (begint vóór de GPS-bult van de brug)
@@ -68,7 +75,10 @@ function catmull(p0, p1, p2, p3, t) {
 }
 
 export class CxTrack {
-  constructor(data) {
+  // opts.snow: sneeuwversie (gladder, zie SURF_SNOW).
+  constructor(data, opts = {}) {
+    this.snow = !!opts.snow;
+    this.surfList = this.snow ? SURF_LIST_SNOW : SURF_LIST;
     const P = data.points;
     const n = P.length;
     const L0 = data.lap_m;
@@ -317,7 +327,7 @@ export class CxTrack {
     out.grade = l(this.G);
     out.kappa = l(this.K);
     out.width = l(this.W);
-    out.surf = SURF_LIST[this.S[t < 0.5 ? k0 : k1]];
+    out.surf = this.surfList[this.S[t < 0.5 ? k0 : k1]];
     return out;
   }
 
@@ -339,7 +349,7 @@ export class CxTrack {
       const k = this.idx(s + d);
       const kap = Math.abs(this.K[k]);
       if (kap < 1e-3) continue;
-      const grip = SURF_LIST[this.S[k]].grip * gripMul;
+      const grip = this.surfList[this.S[k]].grip * gripMul;
       const v = Math.sqrt(grip / kap);
       best = Math.min(best, Math.sqrt(v * v + 2 * decel * d));
     }

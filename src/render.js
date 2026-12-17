@@ -25,6 +25,8 @@ const SKY = {
   ochtend: { turbidity: 6.5, rayleigh: 1.6, mie: 0.006, mieG: 0.86, gain: 1.0, sat: 1.0, contrast: 1.04, tint: [1.03, 1.0, 0.95] },
   avond: { turbidity: 7.5, rayleigh: 2.4, mie: 0.008, mieG: 0.9, gain: 1.0, sat: 1.08, contrast: 1.06, tint: [1.06, 0.99, 0.9] },
   grijs: { turbidity: 18, rayleigh: 0.6, mie: 0.02, mieG: 0.7, gain: 0.9, sat: 0.85, contrast: 1.0, tint: [0.98, 1.0, 1.02] },
+  // Veldrit in de sneeuw (cx/): lage winterzon door een dunne nevel, koel.
+  winter: { turbidity: 9, rayleigh: 1.1, mie: 0.011, mieG: 0.84, gain: 0.95, sat: 0.92, contrast: 1.04, tint: [0.97, 1.0, 1.05] },
 };
 
 // Bouwt de lucht in de scène en geeft {sky, sunDir, envTex, horizon, grade}.
