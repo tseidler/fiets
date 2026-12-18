@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  riderJerseyTexture, sleeveTexture, raceNumberTexture, bibTexture, riderSockTexture, fabricNormalTexture,
+  riderJerseyTexture, sleeveTexture, raceNumberTexture, bibTexture, riderSockTexture, fabricNormalTexture, RAINBOW,
 } from './textures.js';
 
 // Maten: moeten gelijk zijn aan tools/bikes/build_rider.py.
@@ -34,7 +34,7 @@ const HOOD_DROP = 0.04, EXT_DROP = 0.022;
 
 // L = linkerkant van de renner (spel +x); de L-delen zijn in het model al gespiegeld.
 const PARTS = ['Torso', 'Head', ...['UpperArm', 'Forearm', 'Hand', 'Thigh', 'Shin', 'Foot'].flatMap((n) => [`${n}L`, `${n}R`])];
-const SOCK_ACCENT = { yellow: 0xdca800, polka: 0xe02020, green: 0x1d8a3a };
+const SOCK_ACCENT = { rainbow: 0x0a7fdd, yellow: 0xdca800, polka: 0xe02020, green: 0x1d8a3a };
 
 let parts = null;
 
@@ -91,7 +91,14 @@ function sharedMaterials() {
 // lippen, wenkbrauwen) en wordt alleen getint met de huidskleur van de renner.
 function riderMaterials(char, number) {
   const accent = SOCK_ACCENT[char.jersey] ?? 0x17181c;
+  const rainbow = char.jersey === 'rainbow';
+  const armSleeve = lycra({ map: sleeveTexture(char.jersey, true) }, 64, 40);
   return {
+    // alleen op de bovenarm (zie buildRealRider): mouw met boord en elastiek
+    arm: {
+      Sleeve: armSleeve,
+      ...(rainbow ? { LycraBand: new THREE.MeshStandardMaterial({ color: RAINBOW[4], roughness: 0.4, vertexColors: true }) } : {}),
+    },
     ...sharedMaterials(),
     Skin: new THREE.MeshStandardMaterial({ color: char.skin, roughness: 0.52, vertexColors: true }),
     Jersey: lycra({ map: riderJerseyTexture(char.jersey) }, 180, 140),
@@ -100,7 +107,7 @@ function riderMaterials(char, number) {
       color: char.helmet, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12, vertexColors: true,
     }),
     Sock: new THREE.MeshStandardMaterial({
-      map: riderSockTexture(accent), roughness: 0.85, vertexColors: true,
+      map: riderSockTexture(accent, rainbow ? RAINBOW.slice(1) : null), roughness: 0.85, vertexColors: true,
       normalMap: fabricNormalTexture(50, 42), normalScale: new THREE.Vector2(0.3, 0.3),
     }),
     SockAccent: new THREE.MeshStandardMaterial({ color: accent, roughness: 0.7, vertexColors: true }),
@@ -220,7 +227,7 @@ export function buildRealRider(char, bike, anchors, number) {
     const sfx = side > 0 ? 'L' : 'R';
     const upper = new THREE.Group();
     orientLimb(upper, S, el);
-    upper.add(cloneWith(`UpperArm${sfx}`, mats));
+    upper.add(cloneWith(`UpperArm${sfx}`, { ...mats, ...mats.arm }));
     uppers.push(upper);
     const fore = new THREE.Group();
     const end = el.clone().add(hand.clone().sub(el).normalize().multiplyScalar(FORE));

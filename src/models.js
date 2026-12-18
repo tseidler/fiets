@@ -15,9 +15,9 @@ const WHEEL_R = 0.34;
 
 // Rugnummers per karakter (ids uit data.js); trui-soort als fallback.
 const NUMBERS = { jef: 1, pien: 51, bram: 11 };
-const KIND_NUMBERS = { yellow: 1, polka: 51, green: 11 };
+const KIND_NUMBERS = { rainbow: 1, yellow: 1, polka: 51, green: 11 };
 // Sok-accent per trui (pien's witte helm zou onzichtbare strepen geven).
-const SOCK_ACCENT = { yellow: 0xdca800, polka: 0xe02020, green: 0x1d8a3a };
+const SOCK_ACCENT = { rainbow: 0x0a7fdd, yellow: 0xdca800, polka: 0xe02020, green: 0x1d8a3a };
 
 function tube(a, b, r, mat, seg = 16) {
   const dir = new THREE.Vector3().subVectors(b, a);
@@ -293,7 +293,7 @@ export function buildRider(char, bike, anchors = null) {
   const g = new THREE.Group();
   const number = char.number ?? NUMBERS[char.id] ?? KIND_NUMBERS[char.jersey] ?? 1;
   const jersey = new THREE.MeshStandardMaterial({ map: jerseyTexture(char.jersey, number), roughness: 0.6 });
-  const sleeveColor = { yellow: 0xffd600, polka: 0xffffff, green: 0x27b04b }[char.jersey] ?? 0xffffff;
+  const sleeveColor = { rainbow: 0xfbfbfb, yellow: 0xffd600, polka: 0xffffff, green: 0x27b04b }[char.jersey] ?? 0xffffff;
   const sleeve = new THREE.MeshStandardMaterial({ color: sleeveColor, roughness: 0.6 });
   const skin = new THREE.MeshStandardMaterial({ color: char.skin, roughness: 0.7 });
   const faceM = new THREE.MeshStandardMaterial({ map: faceTexture(char.skin), roughness: 0.7 });

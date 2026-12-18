@@ -43,12 +43,14 @@ function makeTex(key, w, h, draw, repeatX = 0) {
 }
 
 // Klassementstruien van de speelbare renners + teamtruien van het peloton.
+// rainbow = wereldkampioenstrui: wit met de vijf regenboogbanden.
+export const RAINBOW = ['#0a7fdd', '#e3101f', '#16171c', '#f5e11b', '#2fa335'];
 const JERSEY_BASE = {
-  yellow: '#ffd600', polka: '#ffffff', green: '#27b04b',
+  rainbow: '#fbfbfb', yellow: '#ffd600', polka: '#ffffff', green: '#27b04b',
   rood: '#d62828', blauw: '#1e50c8', oranje: '#f77f00', zwart: '#23252c', turkoois: '#14b8c4',
 };
 const JERSEY_SIDE = {
-  yellow: '#d9b000', polka: '#e2e2e6', green: '#1d8a3a',
+  rainbow: '#e7e9ee', yellow: '#d9b000', polka: '#e2e2e6', green: '#1d8a3a',
   rood: '#a81e1e', blauw: '#163b94', oranje: '#c56500', zwart: '#3a3d46', turkoois: '#0e8a93',
 };
 // Op donkere truien witte opdruk.
@@ -83,6 +85,10 @@ export function jerseyTexture(kind, number = 1) {
           g.fill();
         }
       }
+    }
+
+    if (kind === 'rainbow') {
+      RAINBOW.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, 268 + i * 12, 512, 12); });
     }
 
     // Kraag op v≈0.72–0.78 (nét in de bovenkap) en onderzoom op v≈0.28.
@@ -139,7 +145,7 @@ const RJ_SY = 1.29;
 const rjY = (h) => (1 - (h + 0.105) / 0.7) * RJ;
 
 export function riderJerseyTexture(kind) {
-  const t = makeTex(`rjersey3:${kind}`, RJ, RJ, (g) => {
+  const t = makeTex(`rjersey4:${kind}`, RJ, RJ, (g) => {
     const dark = LIGHT_PRINT.has(kind) ? '#ffffff' : '#14161c';
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, RJ, RJ);
@@ -164,9 +170,22 @@ export function riderJerseyTexture(kind) {
       g.lineTo(x, RJ);
       g.stroke();
     }
-    // kraag en rits-beleg op de borst
+    // regenboogbanden rondom borst en rug (onder de oksels, boven het rugnummer)
+    const bands = kind === 'rainbow';
+    if (bands) {
+      RAINBOW.forEach((c, i) => {
+        g.fillStyle = c;
+        const y0 = rjY(0.37 - i * 0.022);
+        g.fillRect(0, y0, RJ, rjY(0.37 - (i + 1) * 0.022) - y0 + 1);
+      });
+    }
+    // kraag en rits-beleg op de borst (wereldkampioen: regenboogkraag)
     g.fillStyle = JERSEY_SIDE[kind] ?? '#e0e0e0';
     g.fillRect(0, 0, RJ, rjY(0.566));
+    if (bands) {
+      const k0 = rjY(0.566);
+      RAINBOW.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, (k0 * i) / 5, RJ, k0 / 5 + 1); });
+    }
     g.fillStyle = 'rgba(0,0,0,0.25)';
     g.fillRect(0, rjY(0.566), RJ, 3);
     g.fillStyle = 'rgba(0,0,0,0.16)';
@@ -183,11 +202,17 @@ export function riderJerseyTexture(kind) {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = dark;
-    text('FIETS!', 768, 0.37, 62, 210);
-    text('TEAM TERRY', 768, 0.325, 24, 190, '700');
-    // rug: logo over de schouders en verticaal sponsorlogo op de zijpanelen
-    text('FIETS!', 256, 0.4, 70, 260);
-    text('TEAM TERRY', 256, 0.345, 26, 220, '700');
+    if (bands) {
+      // logo boven de banden, links op de borst; rug: boven de banden
+      text('FIETS!', 700, 0.43, 44, 150);
+      text('FIETS!', 256, 0.425, 56, 230);
+    } else {
+      text('FIETS!', 768, 0.37, 62, 210);
+      text('TEAM TERRY', 768, 0.325, 24, 190, '700');
+      // rug: logo over de schouders
+      text('FIETS!', 256, 0.4, 70, 260);
+      text('TEAM TERRY', 256, 0.345, 26, 220, '700');
+    }
     // drie rugzakken: bovenrand met elastiek, stiksels ertussen
     const py = rjY(0.128);
     g.fillStyle = 'rgba(0,0,0,0.1)';
@@ -208,9 +233,12 @@ export function riderJerseyTexture(kind) {
 }
 
 // Mouwstof (raglan-schouderstuk + bovenarm; 1 UV-eenheid = 0.30 m × 0.20 m):
-// truikleur, bolletjes bij de bergtrui.
-export function sleeveTexture(kind) {
-  const t = makeTex(`rsleeve2:${kind}`, 256, 256, (g) => {
+// truikleur, bolletjes bij de bergtrui. cuff: alleen voor de mouw zelf (v van
+// zoom (canvas-onderkant) naar schouder over 0.20 m): regenboogboord vlak
+// boven het elastiek (dat rider.js groen kleurt), niet op het schouderstuk.
+export function sleeveTexture(kind, cuff = false) {
+  const withCuff = cuff && kind === 'rainbow';
+  const t = makeTex(`rsleeve2:${kind}:${withCuff}`, 256, 256, (g) => {
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, 256, 256);
     if (kind === 'polka') {
@@ -223,6 +251,13 @@ export function sleeveTexture(kind) {
           g.fill();
         }
       }
+    }
+    if (withCuff) {
+      // elastiek = onderste 3 cm (y > 218); daarboven geel, zwart, rood, blauw (elk 1 cm)
+      RAINBOW.slice(0, 4).reverse().forEach((c, i) => {
+        g.fillStyle = c;
+        g.fillRect(0, 218 - (i + 1) * 12.8, 256, 13.3);
+      });
     }
   });
   // het schouderstuk van de trui gebruikt deze textuur herhalend (UV's op ware grootte)
@@ -310,16 +345,20 @@ export function bibTexture() {
 
 // Hoge koerssok (u rond de kuit, v van boord naar enkel): fijne ribbels,
 // twee accentstreepjes onder de boord.
-export function riderSockTexture(accentHex) {
+export function riderSockTexture(accentHex, stripes = null) {
   const acc = css(accentHex);
-  const t = makeTex(`rsock:${acc}`, 256, 256, (g) => {
+  const t = makeTex(`rsock:${acc}:${stripes ?? ''}`, 256, 256, (g) => {
     g.fillStyle = '#f3f3f1';
     g.fillRect(0, 0, 256, 256);
     g.fillStyle = 'rgba(0,0,0,0.085)';
     for (let x = 0; x < 256; x += 4) g.fillRect(x, 0, 1.5, 256);
-    g.fillStyle = acc;
-    g.fillRect(0, 44, 256, 7);
-    g.fillRect(0, 57, 256, 4);
+    if (stripes) {
+      stripes.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, 40 + i * 6, 256, 6); });
+    } else {
+      g.fillStyle = acc;
+      g.fillRect(0, 44, 256, 7);
+      g.fillRect(0, 57, 256, 4);
+    }
     g.fillStyle = 'rgba(0,0,0,0.05)';
     g.fillRect(0, 226, 256, 30);
   });
