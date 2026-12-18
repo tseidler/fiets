@@ -23,7 +23,6 @@ const CONFIG = {
     },
   },
   cx: { paint: { roughness: 0.24, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.1 } },
-  tt: { paint: { roughness: 0.45, metalness: 0.15, clearcoat: 0.5, clearcoatRoughness: 0.35 } },
   hardtail: {
     paint: {
       roughness: 0.2, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.08,
@@ -116,7 +115,7 @@ function makeTemplate(scene) {
     anchors.bbZ = bb.z;
     anchors.pedR = Math.hypot(pc.y - bb.y, pc.z - bb.z);
   }
-  // Handen (en bij de tijdritfiets ellebogen op de armsteunen) en het zadel
+  // Handen (en, als het model ze heeft, ellebogen) en het zadel
   // (bovenkant, midden) voor de houding van de renner.
   anchors.hands = anchorPoint(scene, frame, 'hands');
   anchors.elbows = anchorPoint(scene, frame, 'elbows');

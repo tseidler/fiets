@@ -4,10 +4,10 @@
 // gebracht:
 //   - bekken op het zadel (anker 'saddle' uit het fietsmodel),
 //   - romphoek zó dat de handen het stuur halen met gebogen ellebogen,
-//   - armen via 2-bone-IK naar het handanker (tijdritfiets: ellebogen op de
-//     armsteunen), hoofd omhoog zodat de renner vooruit kijkt; de hand is
-//     een vuist om een dwarse stang (MTB) en wordt op de remkappen en het
-//     opzetstuur een kwartslag gedraaid (duim boven),
+//   - armen via 2-bone-IK naar het handanker (met een elleboog-anker in het
+//     fietsmodel: ellebogen daarop), hoofd omhoog zodat de renner vooruit
+//     kijkt; de hand is een vuist om een dwarse stang (MTB) en wordt op de
+//     remkappen een kwartslag gedraaid (duim boven),
 //   - benen: hip/knee/foot-groups die buildRig in models.js elke frame via IK
 //     op de pedalen zet (voet blijft vlak, enkel achter de pedaalas).
 import * as THREE from 'three';
@@ -22,13 +22,14 @@ const SHOULDER = [0.175, 0.465, 0.02];
 const NECK = [0.0, 0.53, 0.0];
 const HIP_X = 0.095;
 const HIP_ABOVE_SADDLE = 0.08; // heupgewricht boven het zadeloppervlak
+const ARM_REACH = 0.8; // schouder-hand als fractie van de armlengte (zie solveTorso)
 const HEAD_PITCH = 0.12; // absolute hoofdhoek: blik vooruit, iets omlaag
 // Enkel t.o.v. het pedaalmidden bij een vlakke voet (bal van de voet op de as).
 export const ANKLE_UP = 0.092, ANKLE_BACK = -0.08;
 export const FOOT_TILT = 0.08;
 
 // Het handanker van de racefiets ligt bovenop de remkap; de vuist grijpt om
-// de kap zelf (lager). Op het opzetstuur van de tijdritfiets idem.
+// de kap zelf (lager). Met elleboog-anker (opzetstuur) iets minder.
 const HOOD_DROP = 0.04, EXT_DROP = 0.022;
 
 // L = linkerkant van de renner (spel +x); de L-delen zijn in het model al gespiegeld.
@@ -135,13 +136,14 @@ export function orientLimb(group, from, to) {
   group.position.copy(from);
 }
 
-// Elleboog voor schouder S en hand H: 2-bone-IK, elleboog naar buiten/omlaag.
-function elbowIK(S, H, side) {
+// Elleboog voor schouder S en hand H: 2-bone-IK, elleboog omlaag en flare
+// naar buiten (racefiets: ingeklapt langs het lijf, MTB: wijd).
+function elbowIK(S, H, side, flare) {
   const d = Math.min(Math.max(S.distanceTo(H), 0.08), UPPER + FORE - 0.002);
   const u = new THREE.Vector3().subVectors(H, S).normalize();
   const cosA = (UPPER * UPPER + d * d - FORE * FORE) / (2 * UPPER * d);
   const a = Math.acos(Math.min(1, Math.max(-1, cosA)));
-  const pole = new THREE.Vector3(0.55 * side, -1, -0.25);
+  const pole = new THREE.Vector3(flare * side, -1, -0.25);
   pole.addScaledVector(u, -pole.dot(u)).normalize();
   return S.clone().addScaledVector(u, UPPER * Math.cos(a)).addScaledVector(pole, UPPER * Math.sin(a));
 }
@@ -157,8 +159,8 @@ function shoulderAt(hip, theta, side) {
 
 // Romphoek (rad voorover vanaf verticaal) waarbij de armen gebogen het stuur
 // halen. reach = afstand schouder-hand als fractie van de armlengte: lager =
-// meer gebogen ellebogen en een plattere rug (koershouding op de racefiets),
-// hoger = rechterop (MTB). Met elleboog-anker: bovenarm tot de armsteun.
+// meer gebogen ellebogen en een plattere rug, hoger = rechterop. Met
+// elleboog-anker: bovenarm tot de armsteun.
 function solveTorso(hip, hand, elbow, reach) {
   let best = 0.9, err = Infinity;
   const target = elbow ? UPPER * 0.97 : (UPPER + FORE) * reach;
@@ -186,7 +188,10 @@ export function buildRealRider(char, bike, anchors, number) {
   const handL = new THREE.Vector3(H[0], H[1], H[2]);
   const elbowL = E ? new THREE.Vector3(E[0], E[1], E[2]) : null;
 
-  const theta = solveTorso(hip, handL, elbowL, isMtb ? 0.8 : 0.72);
+  // Koershouding naar foto's van renners op de remkappen (Van der Poel):
+  // romp ~30° (heup-schouder), elleboog ~107° gebogen, bovenarm net voor de
+  // verticaal, onderarm licht dalend naar de kappen.
+  const theta = solveTorso(hip, handL, elbowL, ARM_REACH);
   const torso = new THREE.Group();
   torso.position.copy(hip);
   torso.rotation.x = theta;
@@ -210,7 +215,7 @@ export function buildRealRider(char, bike, anchors, number) {
       const target = new THREE.Vector3(E[0] * side, E[1], E[2]);
       el = S.clone().add(target.sub(S).normalize().multiplyScalar(UPPER));
     } else {
-      el = elbowIK(S, hand, side);
+      el = elbowIK(S, hand, side, isMtb ? 0.55 : 0.2);
     }
     const sfx = side > 0 ? 'L' : 'R';
     const upper = new THREE.Group();

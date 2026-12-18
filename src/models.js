@@ -353,7 +353,7 @@ export function buildRider(char, bike, anchors = null) {
   // Armen: schouder → elleboog (mouw) → stuur (huid), met handschoen-bolletjes.
   // Race: laag op de hoods, ellebogen ingeklapt; MTB: wijd op de brede bar.
   // Met een handanker van het fietsmodel: handen op de hoods/grips/opzetstuur,
-  // elleboog uit het model (tijdritfiets: op de armsteun) of halverwege
+  // elleboog uit het model (als dat er een heeft) of halverwege
   // schouder en hand, iets naar buiten en omlaag gebogen.
   const H = anchors?.hands;
   const E = anchors?.elbows;

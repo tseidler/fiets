@@ -451,24 +451,57 @@ def puck(mb, c, n, r, h, m, segs=16, bevel=0.25):
 
 # ------------------------------------------------------------------ romp
 
-# (s-midden, h, breedte, diepte): zitvlak → bekken → taille → ribbenkast →
-# schouderlijn → nekaanzet. Koershouding: bolle rug, platte buik.
-TORSO = [(0.0, -0.10, 0.22, 0.14), (-0.008, -0.04, 0.322, 0.222), (-0.014, 0.05, 0.312, 0.212),
-         (-0.032, 0.15, 0.27, 0.186), (-0.048, 0.26, 0.29, 0.2), (-0.048, 0.36, 0.33, 0.218),
-         (-0.034, 0.45, 0.352, 0.19), (-0.012, 0.52, 0.235, 0.14), (-0.01, 0.555, 0.16, 0.12)]
+# De romp is één star deel dat in rider.js als geheel voorover kantelt (op de
+# racefiets ~1.15 rad vanaf verticaal, MTB ~0.8). Een echte renner kantelt
+# zijn bekken veel minder: de rest komt uit een gebogen (bolle) rug. Het bekken
+# (zitvlak, billen, onderbuik) wordt daarom in een eigen assenstelsel gebouwd
+# dat PELVIS_BACK rad achterover staat t.o.v. de romp. Zo zitten de billen in
+# koershouding óp en achter het zadel (niet als bult erboven) en loopt de rug
+# van zadel tot nek in één bolle boog.
+PELVIS_BACK = 0.65
+
+
+def pel(s, h, x=0.0):
+    """Punt uit het bekkenassenstelsel (s vooruit, h omhoog) in rompcoördinaten."""
+    c, sn = math.cos(PELVIS_BACK), math.sin(PELVIS_BACK)
+    return (x, s * c - h * sn, h * c + s * sn)
+
+
+# (s-midden, h, breedte, diepte): zitvlak → bekken → onderrug (bekkenassen) →
+# taille → ribbenkast → schouderlijn → nekaanzet (rompassen). Koershouding:
+# bolle rug (het midden ligt achter de as heup-schouder), platte buik.
+PELVIS = [(0.006, -0.12, 0.24, 0.14), (-0.008, -0.05, 0.322, 0.214), (-0.016, 0.04, 0.31, 0.206)]
+THORAX = [(-0.05, 0.135, 0.28, 0.206), (-0.062, 0.25, 0.292, 0.226), (-0.058, 0.35, 0.33, 0.232),
+          (-0.034, 0.45, 0.352, 0.19), (-0.012, 0.52, 0.235, 0.14), (-0.01, 0.555, 0.16, 0.12)]
+TORSO = [(*pel(s, h)[1:], w, d) for s, h, w, d in PELVIS] + THORAX
+
+
+def back_s(h, x=0.0):
+    """Rugoppervlak (s) op hoogte h en zijafstand x van de borstkas (rompassen;
+    superellips-doorsnede zoals in torso_body)."""
+    for (s0, h0, w0, d0), (s1, h1, w1, d1) in zip(THORAX, THORAX[1:]):
+        if h0 <= h <= h1:
+            k = (h - h0) / (h1 - h0)
+            s, w, d = s0 + (s1 - s0) * k, w0 + (w1 - w0) * k, d0 + (d1 - d0) * k
+            f = max(0.0, 1 - (abs(x) / (w / 2)) ** 2.25) ** (1 / 2.25)
+            return s - d / 2 * f
+    raise ValueError(h)
 
 
 def torso_body(t, upper=True):
     P = TORSO if upper else TORSO[:5]
     t.limb([(0, s, h) for s, h, _, _ in P], [p[2] for p in P], [p[3] for p in P], ex=2.25, segs=40, per=6)
+    tilt = -math.degrees(PELVIS_BACK)
     for sx in (-1, 1):
-        t.ell((sx * 0.076, -0.05, -0.025), (0.076, 0.075, 0.085))  # bilspier
+        # bilspier: platgedrukt in de strakke broek; rondt alleen het zitvlak
+        # af, steekt niet achter het bekken uit
+        t.ell(pel(-0.04, -0.075, sx * 0.068), (0.07, 0.066, 0.058), rot=(tilt, 0, 0))
         if not upper:
             continue
         # strak lycra: alleen een zweem van ruggengraatgeul en schouderblad
-        # (brede, ondiepe vormen die 2-3 mm boven de romp uitkomen)
-        t.ell((sx * 0.04, -0.104, 0.27), (0.034, 0.022, 0.15))  # rugstrekkers langs de ruggengraat
-        t.ell((sx * 0.086, -0.108, 0.38), (0.062, 0.02, 0.085), rot=(-6, 0, -sx * 12))  # schouderblad
+        # (brede, ondiepe vormen die 2-3 mm boven de rug uitkomen)
+        t.ell((sx * 0.04, back_s(0.25, 0.04) + 0.02, 0.25), (0.034, 0.023, 0.1))  # rugstrekkers langs de ruggengraat
+        t.ell((sx * 0.086, back_s(0.33, 0.086) + 0.017, 0.33), (0.062, 0.02, 0.06), rot=(-6, 0, sx * 26))  # schouderblad, volgt de ronding van de rug
         t.ell((sx * 0.08, -0.03, 0.474), (0.085, 0.058, 0.03), rot=(0, sx * 20, 0))  # monnikskapspier
         # schouder: de kop rond het gewricht hoort bij de truistof (raglan),
         # zodat hij naadloos uit de monnikskapspier loopt; de bovenarm draait
@@ -478,8 +511,8 @@ def torso_body(t, upper=True):
         t.ell((sx * 0.125, -0.005, 0.484), (0.065, 0.05, 0.026), rot=(0, sx * 14, 0))  # schouderdak
     if upper:
         # nauwsluitende kraag rond het nekgewricht. De renner kijkt altijd
-        # vooruit, dus het hoofd staat t.o.v. de romp 0.5 (MTB) tot 1.1 rad
-        # (tijdrit) achterover: de kraag helt daarom ruim 0.9 rad naar achteren en
+        # vooruit, dus het hoofd staat t.o.v. de romp 0.6 (MTB) tot 0.95 rad
+        # (racefiets) achterover: de kraag helt daarom ruim 0.9 rad naar achteren en
         # is net wijder dan de hals, zodat keel → kraag → borst één lijn is.
         ax = (-math.sin(COLLAR_TILT), math.cos(COLLAR_TILT))
         t.limb([(0, NECK[2] + ax[0] * k, NECK[1] + ax[1] * k) for k in (-0.014, 0.002, 0.015)], 0.116, 0.116,
@@ -1096,7 +1129,7 @@ def _limb_mat(a, b):
     return mat
 
 
-def pose(coll, hands=(0.2, 0.9234, 0.4715), saddle=(0.9846, -0.2505), reach=0.72, neutral=True, phase=0.9):
+def pose(coll, hands=(0.2, 0.9234, 0.4715), saddle=(0.9846, -0.2505), reach=0.8, neutral=True, phase=0.9, flare=0.2):
     """Zet de delen in de rijhouding van rider.js (spelcoördinaten)."""
     def put(name, mg):
         coll.objects[name].matrix_world = C4 @ mg @ C4.inverted()
@@ -1116,7 +1149,7 @@ def pose(coll, hands=(0.2, 0.9234, 0.4715), saddle=(0.9846, -0.2505), reach=0.72
         d = min(max((S - hd).length, 0.08), UPPER + FORE - 0.002)
         u = (hd - S).normalized()
         a = math.acos(min(1, max(-1, (UPPER * UPPER + d * d - FORE * FORE) / (2 * UPPER * d))))
-        pole = Vector((0.55 * side, -1, -0.25))
+        pole = Vector((flare * side, -1, -0.25))
         pole = (pole - u * pole.dot(u)).normalized()
         el = S + u * (UPPER * math.cos(a)) + pole * (UPPER * math.sin(a))
         put('UpperArm' + sfx, _limb_mat(S, el))
@@ -1183,7 +1216,9 @@ def preview(coll, render_dir):
     shot(j(render_dir, 'hands.png'), (-0.55, -0.85, 1.15), (-0.1, -0.45, 0.93), 70)
     shot(j(render_dir, 'legs.png'), (-1.2, -0.45, 0.6), (0, 0.0, 0.55), 50)
     shot(j(render_dir, 'back_close.png'), (0.35, 1.0, 1.75), (0, 0.0, 1.25), 50)
-    pose(coll, hands=(0.3, 0.9663, 0.3029), saddle=(0.9886, -0.277), reach=0.8, neutral=False, phase=2.6)
+    shot(j(render_dir, 'hips_side.png'), (-1.3, 0.05, 1.15), (0, 0.05, 1.1), 50)
+    shot(j(render_dir, 'back_low.png'), (0.0, 2.0, 1.2), (0, 0.0, 1.1), 50)
+    pose(coll, hands=(0.3, 0.9663, 0.3029), saddle=(0.9886, -0.277), reach=0.8, neutral=False, phase=2.6, flare=0.55)
     shot(j(render_dir, 'mtb_34.png'), (-1.6, -2.0, 1.5), (0, -0.1, 0.95), 50)
     shot(j(render_dir, 'mtb_hands.png'), (-0.75, -0.8, 1.2), (-0.2, -0.3, 0.95), 70)
 

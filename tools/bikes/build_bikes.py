@@ -912,101 +912,6 @@ def build_giant(coll, mats):
     return frame, hands, None
 
 
-def build_tt(coll, mats):
-    FRAME = M('Frame_tt', 0x202227, 0.4, 0.1, 0.6)
-    DEC = M('Decal_tt', 0xb7bcc3, 0.35, 0.4)
-    RA, FA, BB = (-0.51, R), (0.51, R), (-0.075, 0.30)
-    ax = Steer(FA, 74, 0.05)
-    fr = MB('Frame')
-    fr.mi(FRAME)
-    TT0, TT1 = (-0.215, 0.775), (0.335, 0.785)
-    DT1 = (0.345, 0.70)
-    sweep(fr, [(0, *ax(0.36)), (0, *ax(0.50))], [0.042, 0.04], [0.10, 0.12], FRAME, segs=24, ex=3.5, per=1)
-    sweep(fr, [(0, *TT0), (0, *TT1)], [0.034, 0.038], [0.062, 0.062], FRAME, segs=20, ex=4, per=1)
-    sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.05, 0.045, 0.045], [0.08, 0.085, 0.09],
-          FRAME, segs=24, ex=3.5, per=4)
-    sweep(fr, [(0, BB[0] - 0.01, BB[1] + 0.01), (0, -0.128, 0.54), (0, *TT0)], [0.046, 0.042, 0.04],
-          [0.07, 0.06, 0.07], FRAME, segs=20, ex=3.2, per=5)
-    sweep(fr, [(-0.046, *BB), (0.046, *BB)], 0.048, 0.05, FRAME, segs=24, per=1)
-    for sx in (-1, 1):
-        sweep(fr, [(sx * 0.028, BB[0] - 0.02, BB[1]), (sx * 0.036, BB[0] - 0.13, 0.302),
-                   (sx * 0.06, -0.39, 0.322), (sx * 0.066, RA[0] + 0.012, RA[1])],
-              [0.02, 0.018, 0.014, 0.012], [0.042, 0.036, 0.026, 0.02], FRAME, segs=14, ex=3, per=5)
-        sweep(fr, [(sx * 0.066, RA[0] + 0.012, RA[1] + 0.016), (sx * 0.046, -0.37, 0.58),
-                   (sx * 0.024, -0.235, 0.755)], [0.012, 0.016, 0.02], [0.02, 0.03, 0.04], FRAME, segs=12,
-              ex=3, per=5)
-        beam(fr, (sx * 0.066, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.066, RA[0] + 0.03, RA[1] + 0.016),
-             0.008, 0.03, FRAME, ex=3)
-    fk = MB('Fork')
-    fk.mi(FRAME)
-    for sx in (-1, 1):
-        sweep(fk, [(sx * 0.05, *ax(0.37)), (sx * 0.053, *ax(0.2)), (sx * 0.055, FA[0] - 0.02, FA[1] + 0.05),
-                   (sx * 0.055, FA[0], FA[1] - 0.004)],
-              [0.02, 0.018, 0.015, 0.012], [0.062, 0.05, 0.036, 0.024], FRAME, segs=14, ex=3, per=5)
-    sweep(fk, [(-0.06, *ax(0.375)), (0.06, *ax(0.375))], 0.045, 0.085, FRAME, segs=16, ex=3.5, per=1)
-    frame = finish_frame(fr, coll)
-    finish_frame(fk, coll, faces=3500)
-    text_decal(frame, coll, 'FIETS!', BB, DT1, 0.52, 0.055, 0.0225, DEC)
-
-    parts = MB('Parts')
-    # aero zadelpen (78°) en kort triatlonzadel
-    sweep(parts, [(0, -0.203, 0.745), (0, -0.245, 0.945)], 0.022, 0.046, mats['carbon'], segs=16, ex=3, per=1)
-    beam(parts, (0, -0.275, 0.948), (0, -0.215, 0.948), 0.05, 0.018, mats['carbon'], ex=4)
-    saddle(parts, -0.235, 0.985, mats['saddle'], mats['carbon'], L=0.24, W=0.13, nose=0.06, th=0.032)
-    # bentobox op de bovenbuis (vast) en voorkap over stuurpen (draait mee)
-    prism(parts, [(0.06, 0.80), (0.30, 0.80), (0.33, 0.812), (0.33, 0.86), (0.30, 0.862), (0.06, 0.832)],
-          -0.03, 0.03, mats['matte'])
-    front = MB('Front')
-    prism(front, [(0.31, 0.78), (0.37, 0.74), (0.52, 0.775), (0.575, 0.82), (0.56, 0.845), (0.33, 0.84)],
-          -0.028, 0.028, mats['carbon'])
-    for sx in (-1, 1):
-        # basisstuur met hoorns
-        tube(front, [(sx * 0.02, 0.47, 0.835), (sx * 0.16, 0.48, 0.836), (sx * 0.2, 0.52, 0.835),
-                     (sx * 0.205, 0.6, 0.826), (sx * 0.2, 0.645, 0.8)], 0.0125, mats['tape'], segs=12, per=4)
-        beam(front, (sx * 0.2, 0.64, 0.802), (sx * 0.2, 0.69, 0.775), 0.012, 0.018, mats['matte'], ex=3)
-        # armsteunen op risers + opzetstuur met ski-bocht
-        tube(front, [(sx * 0.09, 0.3, 0.84), (sx * 0.09, 0.3, 0.922)], 0.01, mats['carbon'], segs=10, per=1)
-        beam(front, (sx * 0.095, 0.235, 0.932), (sx * 0.095, 0.345, 0.932), 0.07, 0.024, mats['matte'], ex=5)
-        tube(front, [(sx * 0.07, 0.26, 0.916), (sx * 0.062, 0.48, 0.916), (sx * 0.056, 0.56, 0.93),
-                     (sx * 0.052, 0.6, 0.962)], 0.011, mats['carbon'], segs=12, per=5)
-        beam(front, (sx * 0.052, 0.598, 0.958), (sx * 0.052, 0.612, 0.985), 0.016, 0.016, mats['matte'], ex=3)
-    o, rmax = road_common(coll, mats, RA, FA, BB, ax, FRAME, (0.065, 0.085, {'spoke_m': mats['matte']}),
-                          [11, 12, 13, 14, 15, 16, 17, 19, 21, 24, 27, 30], [(54, 0.048), (40, 0.04)], 20,
-                          (0.07, 0.07), cog_x0=0.064)
-    road_drivetrain(parts, mats, RA, BB, rmax, o['cassette'], o['cog_x0'], seat_line(BB, 78))
-    caliper(front, FA, 0.07, 128, mats['matte'])
-    caliper(parts, RA, 0.07, 32, mats['matte'])
-    parts.to_object(coll)
-    front.to_object(coll)
-    hands = [0.055, 0.968, 0.55]
-    elbows = [0.1, 0.985, 0.27]
-    return frame, hands, elbows
-
-
-# ------------------------------------------------------------------ mountainbikes
-
-def mtb_common(coll, mats, RA, FA, BB, parts, tire, rotor, rim_m=None):
-    o = {'tire_h': 0.026, 'tire_w': 0.0285, 'knob': 0.006, 'rim_depth': 0.022, 'rim_w': 0.032, 'spokes': 28,
-         'cross_f': 0.5, 'cross_r': 0.5, 'rotor_r': rotor[0], 'rotor_rr': rotor[1],
-         'cassette': [10, 12, 14, 16, 18, 21, 24, 28, 33, 39, 45, 51], 'cog_x0': 0.066, 'chain_k': MTB_K,
-         'spoke_m': mats['matte'], 'rim_m': rim_m or mats['carbon']}
-    o.update(tire)
-    wheel(coll, 'WheelF', FA, o, mats)
-    wheel(coll, 'WheelB', RA, o, mats, rear=True)
-    L = 0.155
-    crank, rmax = crankset(coll, BB, L, [(32, 0.05)], MTB_K, mats['carbon'], mats['matte'], mats)
-    pedals(coll, BB, L, 'flat', mats)
-    cogs = o['cassette']
-    i = min(range(len(cogs)), key=lambda k: abs(o['cog_x0'] - 0.0042 * k - 0.05))
-    rc = teeth_r(cogs[i], MTB_K)
-    rp = 0.016
-    J = (RA[0] + 0.006, RA[1] - rc - 0.016 - rp)
-    T = (RA[0] + 0.03, J[1] - 0.1)
-    chain_loop(parts, 0.05, BB, rmax, RA, rc, J, T, rp, mats['chain'])
-    rear_derailleur(parts, 0.05, RA, J, T, rp, mats, mats['matte'])
-    return o
-
-
 def build_hardtail(coll, mats):
     FRAME = M('Frame_hardtail', 0x2f3f9e, 0.22, 0.45, 1.0)
     DEC = M('Decal_hardtail', 0xe9ecf2, 0.35, 0.3)
@@ -1205,7 +1110,6 @@ def build_cx(coll, mats):
 BUILDERS = {
     'cinelli': build_cinelli,
     'giant': build_giant,
-    'tt': build_tt,
     'hardtail': build_hardtail,
     'fullsus': build_fullsus,
     'cx': build_cx,

@@ -63,13 +63,12 @@ export const BOTS = [
 export const BIKE_MODELS = {
   cinelli: 'Klassieke racer',
   giant: 'Aero-racer',
-  tt: 'Tijdritfiets',
   hardtail: 'Hardtail MTB',
   fullsus: 'Full-suspension MTB',
   cx: 'Veldritfiets',
 };
 
-// 12 fietsen: 5 racefietsen + 2 veldritfietsen + 5 mountainbikes.
+// 9 fietsen: 4 racefietsen + 2 veldritfietsen + 3 mountainbikes.
 // mass = gewicht (kg), aero = luchtweerstandsfactor (×cda van de renner),
 // crr = rolweerstand, jump = sprongkracht-factor, paveGrip = hoe goed hij
 // over kasseien rolt (0..1; bepaalt de extra rolweerstand, zie physics.js), model = sleutel in BIKE_MODELS.
@@ -78,11 +77,6 @@ export const BIKES = [
     id: 'rosso', name: 'Rosso Corsa', type: 'race', model: 'cinelli', color: 0xd62828,
     mass: 7.4, aero: 0.97, crr: 0.0042, jump: 0.95, paveGrip: 0.45,
     stats: { Licht: 4, Aero: 4, Kasseien: 2, Sprong: 2 },
-  },
-  {
-    id: 'noir', name: 'Carbone Noir', type: 'race', model: 'tt', color: 0x23252c,
-    mass: 8.6, aero: 0.86, crr: 0.004, jump: 0.92, paveGrip: 0.42,
-    stats: { Licht: 2, Aero: 5, Kasseien: 1, Sprong: 1 },
   },
   {
     id: 'bleu', name: 'Équipe Bleu', type: 'race', model: 'giant', color: 0x1e50c8,
@@ -123,16 +117,6 @@ export const BIKES = [
     id: 'peak', name: 'Purple Peak', type: 'mtb', model: 'fullsus', color: 0x7b2cbf,
     mass: 13.6, aero: 1.16, crr: 0.0072, jump: 1.36, paveGrip: 0.88,
     stats: { Licht: 1, Aero: 1, Kasseien: 5, Sprong: 5 },
-  },
-  {
-    id: 'ice', name: 'Alpine Ice', type: 'mtb', model: 'hardtail', color: 0x00b4d8,
-    mass: 10.9, aero: 1.08, crr: 0.006, jump: 1.18, paveGrip: 0.82,
-    stats: { Licht: 3, Aero: 2, Kasseien: 4, Sprong: 3 },
-  },
-  {
-    id: 'rosa', name: 'Rosa Gravel', type: 'mtb', model: 'hardtail', color: 0xf72585,
-    mass: 11.4, aero: 1.1, crr: 0.0062, jump: 1.28, paveGrip: 0.85,
-    stats: { Licht: 2, Aero: 2, Kasseien: 4, Sprong: 4 },
   },
 ];
 
