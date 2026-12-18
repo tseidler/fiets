@@ -81,40 +81,6 @@ export const STAGES = [
       [4300, 45], [4700, 58], [5000, 52], [5300, 60], [5700, 72], [6000, 80], [6200, 82],
     ],
   },
-  {
-    id: 'malemort',
-    name: 'Malemort → Ussel',
-    sub: 'Heuvelrit — Corrèze',
-    type: 'heuvel',
-    km: 185,
-    dplus: 3300,
-    length: 5200,
-    // Golvend van start tot finish met de Suc au May als uitschieter en een
-    // stijgende basislijn richting Ussel.
-    profile: [
-      [0, 0], [150, 0], [400, 9], [650, 4], [900, 13], [1150, 7], [1400, 16],
-      [1650, 9], [1900, 18], [2150, 11], [2400, 21], [2650, 14], [2900, 27],
-      [3150, 18], [3400, 25], [3650, 17], [3900, 28], [4150, 20], [4400, 30],
-      [4700, 23], [5000, 33], [5200, 30],
-    ],
-  },
-  {
-    id: 'mulhouse',
-    name: 'Mulhouse → Le Markstein',
-    sub: 'Bergrit — Vogezen',
-    type: 'berg',
-    km: 155,
-    dplus: 3800,
-    length: 6400,
-    // Vier echte bergen: Grand Ballon, Col du Page, Ballon d'Alsace en de
-    // slotklim naar Le Markstein.
-    profile: [
-      [0, 0], [150, 0], [450, 10], [800, 30], [1100, 48], [1400, 62], [1700, 50],
-      [2000, 26], [2300, 18], [2600, 38], [2900, 54], [3100, 48], [3400, 30],
-      [3700, 22], [4000, 42], [4300, 58], [4500, 50], [4800, 32], [5100, 26],
-      [5500, 48], [5900, 66], [6200, 74], [6400, 72],
-    ],
-  },
 ];
 
 // TdF-stijl mini-profiel (gele berg op donkere kaart) voor de etappekaartjes.

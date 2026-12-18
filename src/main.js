@@ -13,11 +13,11 @@ import { TitleScene } from './titleScene.js';
 import { sfx } from './audio.js';
 import { touch, IS_MOBILE } from './touch.js';
 
-// Parcours-opties: index 0 = oneindig gegenereerd, daarna de vaste etappes en
-// als laatste de veldrit (cx/).
+// Parcours-opties: eerst de veldrit (cx/), dan de vaste etappes en als
+// laatste het oneindig gegenereerde parcours (null).
 const CX_OPTION = { cx: true, name: 'Zonhoven', sub: 'Veldrit · De Kuil' };
 const CX_SNOW = { cx: true, snow: true, name: 'Zonhoven ❄', sub: 'Veldrit · sneeuw' };
-const STAGE_OPTIONS = [null, ...STAGES, CX_OPTION, CX_SNOW];
+const STAGE_OPTIONS = [CX_OPTION, CX_SNOW, ...STAGES, null];
 const TYPE_LABELS = { vlak: 'VLAK', heuvel: 'HEUVELS', berg: 'BERGRIT' };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
