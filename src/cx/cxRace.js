@@ -65,6 +65,8 @@ export class CxRace {
     // Geluid: publiek (gesynthetiseerd, zie crowdAudio.js).
     this.crowd = new CrowdAudio(sfx);
     this.rideAudio = new RideAudio(sfx);
+    // Profiel van de ronde onderaan (niet op de telefoon).
+    this.profile = IS_MOBILE ? null : new ProfileHud((f) => this.track.sample(f * this.track.L).h);
     this._place = 0;
     this._wasSand = false;
     this.dust = new DustFX(this.scene);
@@ -291,6 +293,7 @@ export class CxRace {
     this.post.tick(dt);
     this.dust.update(dt);
     this.updateHud();
+    this.profile?.update(pl.lap > 0 ? pl.s / this.track.L : 0);
     this.updateSound(dt, p);
   }
 
@@ -487,6 +490,7 @@ export class CxRace {
     this.post.resize();
     this.snowfall?.resize();
     this.atmo.rainfall?.resize();
+    this.profile?.resize();
   }
 
   dispose() {
@@ -501,6 +505,7 @@ export class CxRace {
     this.hud.hearts.style.display = '';
     this.hud.item.style.display = '';
     this.crowd.dispose();
+    this.profile?.dispose();
     this.rideAudio.dispose();
     this.atmo.dispose();
   }

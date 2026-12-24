@@ -13,6 +13,7 @@ import { DustFX } from './fx.js';
 import { Peloton, poseRider, groundRider, riderAnim, ROLL_SPEED } from './peloton.js';
 import { sfx } from './audio.js';
 import { RideAudio } from './rideAudio.js';
+import { ProfileHud } from './profileHud.js';
 import { WindStreaks } from './rainfall.js';
 import { crossWind } from './cloudShadow.js';
 import { CrowdAudio } from './cx/crowdAudio.js';
@@ -97,6 +98,9 @@ export class Race {
     this.crossNow = 0;
     this.rideAudio = new RideAudio(sfx);
     this.crowd = new CrowdAudio(sfx);
+    // Etappeprofiel onderaan (niet op de telefoon, niet op het oneindige parcours).
+    this.profile = this.stage && !IS_MOBILE
+      ? new ProfileHud((f) => this.terrain.heightAt(f * this.stage.length)) : null;
     this.world.grass.setVisible(this.post.quality === 'hoog');
     this.rig = buildRig(char, bike);
     // Voertuig-conventie: eerst yaw (bocht), dan pitch (helling), dan roll
@@ -700,6 +704,7 @@ export class Race {
       if (cross) w.textContent = cross > 0 ? '◀◀◀ WIND · shelter LEFT' : 'WIND ▶▶▶ · shelter RIGHT';
     }
     if (this.spray) this.updateSpray(dt);
+    this.profile?.update(this.z / this.stage.length);
     this.updateSound(dt);
 
     // HUD — in etappe-modus telt de teller in "echte" kilometers naar de finish
@@ -861,6 +866,7 @@ export class Race {
     this.camera.updateProjectionMatrix();
     this.post.resize();
     this.env.atmo.rainfall?.resize();
+    this.profile?.resize();
   }
 
   dispose() {
@@ -874,6 +880,7 @@ export class Race {
     this.hud.wind.classList.add('hidden');
     this.hud.gap.classList.add('hidden');
     crossWind.value = 0;
+    this.profile?.dispose();
     this.rideAudio.dispose();
     this.crowd.dispose();
     this.env.dispose();
