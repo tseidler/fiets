@@ -1,7 +1,7 @@
 {
   "name": "FIETS! — Tour de Terry",
   "short_name": "FIETS!",
-  "description": "3D-fietsspel: koers met het peloton of de veldrit in Zonhoven.",
+  "description": "3D cycling game: race with the peloton or ride the cyclocross in Zonhoven.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

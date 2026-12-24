@@ -178,7 +178,7 @@ export class CxRider {
     this.x = nx;
     if (Math.abs(this.x) > half + 0.05) {
       if (this.speed > 3.5 && this.invuln <= 0) {
-        this.crash('IN HET LINT !');
+        this.crash('INTO THE TAPE !');
         this.x = Math.sign(this.x) * (half - 0.6);
         return p;
       }

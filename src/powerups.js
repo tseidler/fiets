@@ -5,9 +5,9 @@ import * as THREE from 'three';
 
 export const PU_DEFS = {
   mushroom: { weight: 3, icon: '🍄', name: 'TURBO' },
-  feather: { weight: 3, icon: '🪶', name: 'VEDERLICHT' },
-  star: { weight: 2, icon: '⭐', name: 'SUPERKRACHT' },
-  heart: { weight: 2, icon: '❤️', name: 'EXTRA LEVEN' },
+  feather: { weight: 3, icon: '🪶', name: 'FEATHERLIGHT' },
+  star: { weight: 2, icon: '⭐', name: 'SUPER POWER' },
+  heart: { weight: 2, icon: '❤️', name: 'EXTRA LIFE' },
 };
 
 const IDS = Object.keys(PU_DEFS);

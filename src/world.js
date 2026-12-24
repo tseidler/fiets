@@ -311,7 +311,7 @@ const ARCH_TEXTS = [
   ['CHAPEAU !', 'polka'],
 ];
 
-const BERG_TEXTS = ['COL DU TERRY — 9%', 'MONT VENTOUX 12 KM', "ALPE D'HUEZ — 21 BOCHTEN", 'CÔTE DE BASISBEELD — 7%'];
+const BERG_TEXTS = ['COL DU TERRY — 9%', 'MONT VENTOUX 12 KM', "ALPE D'HUEZ — 21 BENDS", 'CÔTE DE BASISBEELD — 7%'];
 
 // ─── Ambiance: gekozen bij runstart, middag = huidige look ───
 export const AMBIANCES = [
@@ -324,7 +324,7 @@ export const AMBIANCES = [
 // ─── Zones: het parcours als lazy plan {type, start, end, fx} ───
 export const ZONES = {
   etappe: { len: [500, 900], minDist: 0, weight: 5, fx: { w: {}, spacing: 1.0, cluster: 0.18 } },
-  publiek: { len: [280, 460], minDist: 400, weight: 3, fx: { w: { barrier: 3, cones: 2, pave: 0 }, spacing: 0.9, cluster: 0.25 }, toast: 'PUBLIEKSHAAG !' },
+  publiek: { len: [280, 460], minDist: 400, weight: 3, fx: { w: { barrier: 3, cones: 2, pave: 0 }, spacing: 0.9, cluster: 0.25 }, toast: 'WALL OF FANS !' },
   kasseien: { len: [180, 280], minDist: 800, weight: 2, fx: { w: { pave: 8, hay: 0.3, log: 0, barrier: 0, ducks: 0, banana: 0, pileup: 0, bear: 0 }, spacing: 0.3, cluster: 0 }, toast: 'SECTEUR PAVÉ !', banner: ['SECTEUR PAVÉ', 'polka'] },
   sprint: { len: [300, 450], minDist: 1200, weight: 1.5, fx: { w: { cones: 1.5, barrier: 0.5, log: 0, pave: 0 }, spacing: 1.6, cluster: 0, drag: 0.8 }, toast: 'SPRINT INTERMÉDIAIRE !', banner: ['SPRINT', 'sprint'] },
 };

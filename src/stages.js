@@ -52,7 +52,7 @@ export const STAGES = [
   {
     id: 'tarragone',
     name: 'Tarragone → Barcelone',
-    sub: 'Vlak — Catalonië',
+    sub: 'Flat — Catalonia',
     type: 'vlak',
     km: 178,
     dplus: 1800,
@@ -68,7 +68,7 @@ export const STAGES = [
   {
     id: 'granollers',
     name: 'Granollers → Les Angles',
-    sub: 'Bergrit — Pyreneeën',
+    sub: 'Mountain stage — Pyrenees',
     type: 'berg',
     km: 196,
     dplus: 3950,

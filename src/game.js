@@ -34,7 +34,7 @@ const KEYMAP = {
   KeyW: 'up', KeyI: 'up', KeyS: 'down', KeyK: 'down',
   KeyA: 'left', KeyJ: 'left', KeyD: 'right', KeyL: 'right',
 };
-const CAM_NAMES = ['Camera: SCHOUDER', 'Camera: ACHTER', 'Camera: IK'];
+const CAM_NAMES = ['Camera: SHOULDER', 'Camera: REAR', 'Camera: FIRST-PERSON'];
 // Ik-camera (camMode 2): zie fpCam.js.
 // Power-ups (zie powerups.js). BOOST: 5 s lang BOOST_W extra vermogen zonder
 // dat het stamina kost. FEATHER: 1.5×
@@ -45,7 +45,7 @@ const BOOST_W = 400;
 const FEATHER_DUR = 10;
 const STAR_DUR = 10;
 const MAX_HEARTS = 5;
-const MILESTONE_PHRASES = ['Allez allez!', 'Chapeau!', 'Formidable!', 'Het peloton is gelost!', 'Vive le vélo!', 'Tête de la course!'];
+const MILESTONE_PHRASES = ['Allez allez!', 'Chapeau!', 'Formidable!', 'The peloton is dropped!', 'Vive le vélo!', 'Tête de la course!'];
 
 const el = (id) => document.getElementById(id);
 
@@ -168,7 +168,7 @@ export class Race {
     this.updateItemSlot();
     this.hud.itemFx.textContent = '';
     this._hudPw = this._hudSt = -1;
-    this.toast('DÉPART LANCÉ — rollende start', 2400);
+    this.toast('DÉPART LANCÉ — rolling start', 2400);
 
     this._onKey = (e) => this.onKey(e);
     window.addEventListener('keydown', this._onKey);
@@ -185,12 +185,12 @@ export class Race {
     if (e.repeat) return;
 
     if (e.code === 'Escape') { this.cb.onQuit(); return; }
-    if (e.code === 'KeyP') { this.paused = !this.paused; this.toast(this.paused ? 'PAUZE' : 'Verder!', 900); return; }
+    if (e.code === 'KeyP') { this.paused = !this.paused; this.toast(this.paused ? 'PAUSED' : 'Resume!', 900); return; }
     if (e.code === 'KeyQ') {
       const q = this.post.toggleQuality();
       this.world.grass.setVisible(q === 'hoog');
       this.env.atmo.qualityChanged();
-      this.toast(q === 'hoog' ? 'Beeld: HOOG' : 'Beeld: LAAG', 900);
+      this.toast(q === 'hoog' ? 'Graphics: HIGH' : 'Graphics: LOW', 900);
       return;
     }
     if (e.code === 'KeyV') {
@@ -254,7 +254,7 @@ export class Race {
   useItem() {
     if (!this.item) return;
     if (this.item === 'heart' && this.hearts >= MAX_HEARTS) {
-      this.toast('LEVENS VOL !', 1100); // item niet verspillen
+      this.toast('LIVES FULL !', 1100); // item niet verspillen
       return;
     }
     const id = this.item;
@@ -265,16 +265,16 @@ export class Race {
       this.toast(`🍄 TURBO +${BOOST_W} W !`, 1300);
     } else if (id === 'feather') {
       this.featherT = FEATHER_DUR;
-      this.toast('🪶 VEDERLICHT !', 1300);
+      this.toast('🪶 FEATHERLIGHT !', 1300);
     } else if (id === 'star') {
       this.starT = STAR_DUR;
       if (!this.aura) this.buildAura();
       this.aura.visible = true;
-      this.toast('⭐ SUPERKRACHT !', 1300);
+      this.toast('⭐ SUPER POWER !', 1300);
     } else if (id === 'heart') {
       this.hearts += 1;
       this.updateHearts();
-      this.toast('❤️ +1 LEVEN !', 1300);
+      this.toast('❤️ +1 LIFE !', 1300);
     }
     sfx.powerup();
   }
@@ -494,7 +494,7 @@ export class Race {
         for (const p of this.world.powerups.active) {
           if (p.z > this.z && p.z - this.z < 45) {
             this._puHint = true;
-            this.toast('SPRING (spatie) om de power-up te pakken!', 2200);
+            this.toast('JUMP (space) to grab the power-up!', 2200);
             break;
           }
         }
@@ -509,7 +509,7 @@ export class Race {
             this.item = p.id;
             this.updateItemSlot();
             const def = PU_DEFS[p.id];
-            this.toast(`${def.icon} ${def.name} — druk F`, 1600);
+            this.toast(`${def.icon} ${def.name} — press F`, 1600);
             sfx.pickup();
             break;
           }
@@ -684,7 +684,7 @@ export class Race {
     if (ex !== this._hudEx) {
       this._hudEx = ex;
       this.hud.stamina.classList.toggle('exhausted', ex);
-      if (ex && this.phase === 'riding') this.toast('LEEG ! RUSTIG TRAPPEN…', 1800);
+      if (ex && this.phase === 'riding') this.toast('EMPTY ! EASE OFF…', 1800);
     }
   }
 

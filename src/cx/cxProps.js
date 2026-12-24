@@ -586,7 +586,7 @@ export function makeLedArch(width = 9) {
     g.strokeRect(bx, by, bw, bh);
     g.textAlign = 'center';
     g.fillStyle = '#ff7a2a';
-    fitText(g, state.lap || 'RONDE -/-', bx + bw / 2, by + bh * 0.28, h * 0.2, bw * 0.86);
+    fitText(g, state.lap || 'LAP -/-', bx + bw / 2, by + bh * 0.28, h * 0.2, bw * 0.86);
     g.fillStyle = '#5dff7a';
     fitText(g, state.time || '0:00.0', bx + bw / 2, by + bh * 0.7, h * 0.3, bw * 0.86, 'Courier New, monospace');
     tex.needsUpdate = true;

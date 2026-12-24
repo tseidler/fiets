@@ -261,11 +261,11 @@ export class Peloton {
   }
 
   // Klassement: binnengekomen renners in volgorde, daarna op afstand.
-  // Geeft [{name, z, isPlayer}], de speler heet 'JIJ'.
+  // Geeft [{name, z, isPlayer}], de speler heet 'YOU'.
   standings(player) {
-    const rows = this.riders.map((r) => ({ name: r === player ? 'JIJ' : r.name, z: r.z, isPlayer: r === player }));
+    const rows = this.riders.map((r) => ({ name: r === player ? 'YOU' : r.name, z: r.z, isPlayer: r === player }));
     const rank = (r) => {
-      const i = this.finishOrder.indexOf(r.isPlayer ? 'JIJ' : r.name);
+      const i = this.finishOrder.indexOf(r.isPlayer ? 'YOU' : r.name);
       return i < 0 ? Infinity : i;
     };
     rows.sort((a, b) => rank(a) - rank(b) || b.z - a.z);
@@ -274,7 +274,7 @@ export class Peloton {
 
   // De speler komt binnen: plek = aantal eerder binnengekomen + 1.
   finishPlayer() {
-    this.finishOrder.push('JIJ');
+    this.finishOrder.push('YOU');
     return this.finishOrder.length;
   }
 }

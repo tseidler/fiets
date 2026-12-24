@@ -15,10 +15,10 @@ import { touch, IS_MOBILE } from './touch.js';
 
 // Parcours-opties: eerst de veldrit (cx/), dan de vaste etappes en als
 // laatste het oneindig gegenereerde parcours (null).
-const CX_OPTION = { cx: true, name: 'Zonhoven', sub: 'Veldrit · De Kuil' };
-const CX_SNOW = { cx: true, snow: true, name: 'Zonhoven ❄', sub: 'Veldrit · sneeuw' };
+const CX_OPTION = { cx: true, name: 'Zonhoven', sub: 'Cyclocross · De Kuil' };
+const CX_SNOW = { cx: true, snow: true, name: 'Zonhoven ❄', sub: 'Cyclocross · snow' };
 const STAGE_OPTIONS = [CX_OPTION, CX_SNOW, ...STAGES, null];
-const TYPE_LABELS = { vlak: 'VLAK', heuvel: 'HEUVELS', berg: 'BERGRIT' };
+const TYPE_LABELS = { vlak: 'FLAT', heuvel: 'HILLS', berg: 'MOUNTAINS' };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -62,8 +62,8 @@ if (IS_MOBILE) {
   // iPhone in de browser: uitleg hoe je zonder adresbalk speelt
   if (IS_IOS && !STANDALONE) document.getElementById('ios-tip').classList.remove('hidden');
   touch.attach(renderer.domElement);
-  document.getElementById('hud-jump-hint').textContent = 'sleep ↔ sturen · sleep ↕ vermogen · tik of schud = springen';
-  document.getElementById('item-hint').textContent = 'tik = power-up';
+  document.getElementById('hud-jump-hint').textContent = 'drag ↔ steer · drag ↕ power · tap or shake = jump';
+  document.getElementById('item-hint').textContent = 'tap = power-up';
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && mobileReady) keepAwake();
   });
@@ -168,7 +168,7 @@ function renderCards() {
     card.className = 'card' + (i === selected ? ' selected' : '');
     if (state === 'char') {
       card.innerHTML = `${jerseySwatch(item.jersey)}<h3>${item.name}</h3><div class="card-title">${item.title}</div><p>${item.desc}</p>` +
-        `<p class="stage-meta">${item.mass} kg · basis ${item.ftp} W · sprint ${item.sprint} W</p>${statBars(item.stats)}`;
+        `<p class="stage-meta">${item.mass} kg · base ${item.ftp} W · sprint ${item.sprint} W</p>${statBars(item.stats)}`;
     } else if (state === 'bike') {
       card.innerHTML = `${colorSwatch(item.color, item.type)}<h3>${item.name}</h3><div class="card-title">${BIKE_MODELS[item.model] ?? ''} · ${item.mass} kg</div>${statBars(item.stats)}`;
     } else if (item?.cx) {
@@ -176,11 +176,11 @@ function renderCards() {
       card.innerHTML =
         `<div class="stage-profile"><canvas width="196" height="60"></canvas></div>` +
         `<h3>${item.name}</h3><div class="card-title">${item.sub}</div>` +
-        `<p class="stage-meta">${(CX_TRACK_DATA.lap_m / 1000).toFixed(2)} km per ronde · ${item.snow ? 'glad, sneeuw' : 'zandkuil · brug'} · <b class="stage-type cx">VELDRIT</b></p>`;
+        `<p class="stage-meta">${(CX_TRACK_DATA.lap_m / 1000).toFixed(2)} km per lap · ${item.snow ? 'slippery, snow' : 'sand pit · bridge'} · <b class="stage-type cx">CYCLOCROSS</b></p>`;
       drawLapOutline(card.querySelector('canvas'), CX_TRACK_DATA.points, item.snow ? '#e6f2ff' : '#ffd600');
     } else if (item === null) {
       // Willekeurig gegenereerd parcours (dobbelsteen).
-      card.innerHTML = `<div class="stage-profile dice">🎲</div><h3>Willekeurig</h3><div class="card-title">Oneindig parcours</div><p class="stage-meta">Elke rit een uniek parcours — hoe ver kom jij?</p>`;
+      card.innerHTML = `<div class="stage-profile dice">🎲</div><h3>Random</h3><div class="card-title">Endless course</div><p class="stage-meta">Every ride a unique course — how far can you get?</p>`;
     } else {
       card.innerHTML =
         `<div class="stage-profile"><canvas width="196" height="60"></canvas></div>` +
@@ -238,9 +238,15 @@ function showSelect(kind) {
   state = kind;
   setScreen('screen-select');
   el('select-title').textContent =
-    kind === 'char' ? 'KIES JE RENNER' : kind === 'bike' ? 'KIES JE FIETS' : 'KIES JE ETAPPE';
+    kind === 'char' ? 'CHOOSE YOUR RIDER' : kind === 'bike' ? 'CHOOSE YOUR BIKE' : 'CHOOSE YOUR STAGE';
   renderCards();
   updateShowroom();
+}
+
+// 1 → '1st', 2 → '2nd', 11 → '11th'.
+function ord(n) {
+  const t = n % 100;
+  return n + (t >= 11 && t <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 }
 
 function fmtTime(t) {
@@ -265,18 +271,18 @@ function startRace() {
       state = 'over';
       if (stats.cx) { showCxResult(stats); return; }
       const title = el('go-title');
-      title.textContent = stats.won ? 'ETAPPE GEWONNEN !' : stats.finished ? `${stats.place}e PLAATS` : 'CHUTE FINALE !';
+      title.textContent = stats.won ? 'STAGE WON !' : stats.finished ? `${ord(stats.place)} PLACE` : 'CHUTE FINALE !';
       title.classList.toggle('win', !!stats.finished);
       el('go-stats').innerHTML =
-        (stats.stageName ? `<div class="go-row"><span>Etappe</span><b>${stats.stageName}</b></div>` : '') +
-        `<div class="go-row"><span>${stats.finished ? 'Uitslag' : 'Positie'}</span><b>${stats.place}e van ${stats.field}</b></div>` +
-        `<div class="go-row"><span>Afstand</span><b>${stats.distLabel}</b></div>` +
-        (stats.stageName ? `<div class="go-row"><span>Tijd</span><b>${fmtTime(stats.time)}</b></div>` : '') +
-        `<div class="go-row"><span>Obstakels overleefd</span><b>${stats.jumps}</b></div>` +
-        `<div class="go-row"><span>Topsnelheid</span><b>${Math.round(stats.maxSpeed)} km/u</b></div>` +
-        `<div class="go-row"><span>Gem. vermogen</span><b>${Math.round(stats.avgPower)} W</b></div>` +
-        `<div class="go-row"><span>Record</span><b>${(stats.best / 1000).toFixed(2)} km${stats.newBest ? ' — NIEUW RECORD! 🏆' : ''}</b></div>` +
-        `<div class="go-row"><span>Parcours</span><b>#${stats.seed.toString(36)}</b></div>`;
+        (stats.stageName ? `<div class="go-row"><span>Stage</span><b>${stats.stageName}</b></div>` : '') +
+        `<div class="go-row"><span>${stats.finished ? 'Result' : 'Position'}</span><b>${ord(stats.place)} of ${stats.field}</b></div>` +
+        `<div class="go-row"><span>Distance</span><b>${stats.distLabel}</b></div>` +
+        (stats.stageName ? `<div class="go-row"><span>Time</span><b>${fmtTime(stats.time)}</b></div>` : '') +
+        `<div class="go-row"><span>Obstacles survived</span><b>${stats.jumps}</b></div>` +
+        `<div class="go-row"><span>Top speed</span><b>${Math.round(stats.maxSpeed)} km/h</b></div>` +
+        `<div class="go-row"><span>Avg. power</span><b>${Math.round(stats.avgPower)} W</b></div>` +
+        `<div class="go-row"><span>Record</span><b>${(stats.best / 1000).toFixed(2)} km${stats.newBest ? ' — NEW RECORD! 🏆' : ''}</b></div>` +
+        `<div class="go-row"><span>Course</span><b>#${stats.seed.toString(36)}</b></div>`;
       setScreen('screen-gameover');
     },
   };
@@ -290,19 +296,19 @@ function startRace() {
 function showCxResult(st) {
   const title = el('go-title');
   const where = st.snow ? 'ZONHOVEN ❄' : 'ZONHOVEN';
-  title.textContent = st.place === 1 ? `WINNAAR IN ${where} !` : `${st.place}e IN ${where}`;
+  title.textContent = st.place === 1 ? `WINNER IN ${where} !` : `${ord(st.place)} IN ${where}`;
   title.classList.toggle('win', st.place <= 3);
-  const laps = st.lapTimes.map((t, i) => `<div class="go-row"><span>Ronde ${i + 1}</span><b>${fmtLap(t)}${t === st.bestLap ? ' ⭐' : ''}</b></div>`).join('');
+  const laps = st.lapTimes.map((t, i) => `<div class="go-row"><span>Lap ${i + 1}</span><b>${fmtLap(t)}${t === st.bestLap ? ' ⭐' : ''}</b></div>`).join('');
   el('go-stats').innerHTML =
-    `<div class="go-row"><span>Uitslag</span><b>${st.place}e van ${st.field}</b></div>` +
-    `<div class="go-row"><span>Tijd (${st.laps} ${st.laps === 1 ? 'ronde' : 'ronden'})</span><b>${fmtLap(st.time)}${st.newBest ? ' — NIEUW RECORD! 🏆' : ''}</b></div>` +
+    `<div class="go-row"><span>Result</span><b>${ord(st.place)} of ${st.field}</b></div>` +
+    `<div class="go-row"><span>Time (${st.laps} ${st.laps === 1 ? 'lap' : 'laps'})</span><b>${fmtLap(st.time)}${st.newBest ? ' — NEW RECORD! 🏆' : ''}</b></div>` +
     laps +
-    `<div class="go-row"><span>Beste ronde ooit</span><b>${fmtLap(st.bestLap)}</b></div>` +
-    `<div class="go-row"><span>Record totaal</span><b>${fmtLap(st.bestTime)}</b></div>` +
-    `<div class="go-row"><span>Voet aan de grond</span><b>${st.footDowns}×</b></div>` +
-    `<div class="go-row"><span>Valpartijen</span><b>${st.crashes}</b></div>` +
-    `<div class="go-row"><span>Topsnelheid</span><b>${Math.round(st.maxSpeed)} km/u</b></div>` +
-    `<div class="go-row"><span>Gem. vermogen</span><b>${Math.round(st.avgPower)} W</b></div>`;
+    `<div class="go-row"><span>Best lap ever</span><b>${fmtLap(st.bestLap)}</b></div>` +
+    `<div class="go-row"><span>Overall record</span><b>${fmtLap(st.bestTime)}</b></div>` +
+    `<div class="go-row"><span>Foot down</span><b>${st.footDowns}×</b></div>` +
+    `<div class="go-row"><span>Crashes</span><b>${st.crashes}</b></div>` +
+    `<div class="go-row"><span>Top speed</span><b>${Math.round(st.maxSpeed)} km/h</b></div>` +
+    `<div class="go-row"><span>Avg. power</span><b>${Math.round(st.avgPower)} W</b></div>`;
   setScreen('screen-gameover');
 }
 

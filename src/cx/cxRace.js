@@ -22,7 +22,7 @@ import { CrowdAudio } from './crowdAudio.js';
 const LAPS = Math.max(1, Math.min(9, Number(new URLSearchParams(location.search).get('laps')) || 2));
 const REF_SPEED = 14;
 const FP_ROUGH = 0.2; // ik-camera: trillen op gras/zand, gedempt (prettiger spelen)
-const CAM_NAMES = ['Camera: SCHOUDER', 'Camera: ACHTER', 'Camera: IK'];
+const CAM_NAMES = ['Camera: SHOULDER', 'Camera: REAR', 'Camera: FIRST-PERSON'];
 const KEYMAP = {
   KeyW: 'up', KeyI: 'up', KeyS: 'down', KeyK: 'down',
   KeyA: 'left', KeyJ: 'left', KeyD: 'right', KeyL: 'right',
@@ -108,9 +108,9 @@ export class CxRace {
     this.hud.hearts.style.display = 'none';
     this.hud.item.style.display = 'none';
     this.hud.draft.classList.add('hidden');
-    this.hud.best.textContent = this.bestLap ? `Beste ronde: ${fmtLap(this.bestLap)}` : '';
+    this.hud.best.textContent = this.bestLap ? `Best lap: ${fmtLap(this.bestLap)}` : '';
     this._hudPw = this._hudSt = -1;
-    this.toast(`VELDRIT ZONHOVEN${this.snow ? ' ❄ SNEEUW' : ''} — ${LAPS} ${LAPS === 1 ? 'ronde' : 'ronden'}`, 2400);
+    this.toast(`CYCLOCROSS ZONHOVEN${this.snow ? ' ❄ SNOW' : ''} — ${LAPS} ${LAPS === 1 ? 'lap' : 'laps'}`, 2400);
 
     this._onKey = (e) => this.onKey(e);
     this._onKeyUp = (e) => this.keys.delete(e.code);
@@ -123,7 +123,7 @@ export class CxRace {
   // Gebeurtenissen van de speler (cxRider.js): geluid, toasts, flits.
   onRiderEvent(type, data) {
     if (type === 'foot') {
-      this.toast('VOET AAN DE GROND !', 1200);
+      this.toast('FOOT DOWN !', 1200);
       sfx.land();
       this.crowd.ooh(0.5);
     } else if (type === 'crash') {
@@ -140,7 +140,7 @@ export class CxRace {
       if (!this.bestLap || data < this.bestLap) {
         this.bestLap = data;
         localStorage.setItem(BEST_LAP_KEY + this.recKey, String(data));
-        this.hud.best.textContent = `Beste ronde: ${fmtLap(data)}`;
+        this.hud.best.textContent = `Best lap: ${fmtLap(data)}`;
       }
     }
   }
@@ -153,13 +153,13 @@ export class CxRace {
     if (e.code === 'KeyP') {
       this.paused = !this.paused;
       this.crowd.update(0, 0, 0, this.paused);
-      this.toast(this.paused ? 'PAUZE' : 'Verder!', 900);
+      this.toast(this.paused ? 'PAUSED' : 'Resume!', 900);
       return;
     }
     if (e.code === 'KeyQ') {
       const q = this.post.toggleQuality();
       this.atmo.qualityChanged();
-      this.toast(q === 'hoog' ? 'Beeld: HOOG' : 'Beeld: LAAG', 900);
+      this.toast(q === 'hoog' ? 'Graphics: HIGH' : 'Graphics: LOW', 900);
       return;
     }
     if (e.code === 'KeyV') {
@@ -238,7 +238,7 @@ export class CxRace {
       this._lastLap = pl.lap;
       if (pl.lap > LAPS) { this.finish(); return; }
       if (pl.lap > 1) sfx.fanfare();
-      this.toast(pl.lap === LAPS ? 'LAATSTE RONDE ! 🔔' : `RONDE ${pl.lap}`, 1600);
+      this.toast(pl.lap === LAPS ? 'LAST LAP ! 🔔' : `LAP ${pl.lap}`, 1600);
       if (pl.lap === LAPS && LAPS > 1) this.crowd.cheer(0.9);
       else if (pl.lap > 1) this.crowd.burst(0.5, 3);
     }
@@ -333,7 +333,7 @@ export class CxRace {
     this.hud.speed.textContent = String(Math.round(pl.speed * 3.6));
     const lap = Math.max(1, Math.min(LAPS, pl.lap));
     const lapT = this.phase === 'riding' && pl.lap > 0 ? this.time - pl.lapStart : 0;
-    const txt = `RONDE ${lap}/${LAPS} · ${fmtLap(lapT)}`;
+    const txt = `LAP ${lap}/${LAPS} · ${fmtLap(lapT)}`;
     if (txt !== this._distTxt) { this._distTxt = txt; this.hud.dist.textContent = txt; }
     const e = pl.engine;
     const w = Math.round(e.power);
@@ -356,13 +356,13 @@ export class CxRace {
     if (e.exhausted !== this._hudEx) {
       this._hudEx = e.exhausted;
       this.hud.stamina.classList.toggle('exhausted', e.exhausted);
-      if (e.exhausted && this.phase === 'riding') this.toast('LEEG ! RUSTIG TRAPPEN…', 1800);
+      if (e.exhausted && this.phase === 'riding') this.toast('EMPTY ! EASE OFF…', 1800);
     }
     // Bochtwaarschuwing: te snel voor de krapste bocht van de komende meters.
     let warn = '';
     if (this.phase === 'riding' && !pl.crashed && pl.speed > 3) {
       const vOk = this.track.cornerSpeed(pl.s, 10 + pl.speed * 2, 6.5 * 0.8, pl.gripMul);
-      if (pl.speed > vOk * 1.03) warn = `REMMEN ! bocht ${Math.round(vOk * 3.6)} km/u`;
+      if (pl.speed > vOk * 1.03) warn = `BRAKE ! corner ${Math.round(vOk * 3.6)} km/h`;
     }
     if (warn !== this._warn) {
       this._warn = warn;
@@ -374,7 +374,7 @@ export class CxRace {
     if (this._standT <= 0) {
       this._standT = 15;
       this.updateStandings();
-      this.world.setArchScreen({ lap: `RONDE ${lap}/${LAPS}`, time: fmtLap(this.phase === 'riding' ? this.time - this.raceStart : 0) });
+      this.world.setArchScreen({ lap: `LAP ${lap}/${LAPS}`, time: fmtLap(this.phase === 'riding' ? this.time - this.raceStart : 0) });
     }
   }
 
@@ -396,7 +396,7 @@ export class CxRace {
     rows.forEach((r, i) => {
       const me = r === pl;
       const gap = me ? '' : `${r.progress >= pl.progress ? '+' : '−'}${Math.round(Math.abs(r.progress - pl.progress))} m`;
-      html += `<div class="st-row${me ? ' me' : ''}"><b>${i + 1}</b><span>${me ? 'JIJ' : r.name}</span><i>${gap}</i></div>`;
+      html += `<div class="st-row${me ? ' me' : ''}"><b>${i + 1}</b><span>${me ? 'YOU' : r.name}</span><i>${gap}</i></div>`;
     });
     if (html !== this._standHtml) {
       this._standHtml = html;
