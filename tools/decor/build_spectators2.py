@@ -41,9 +41,9 @@ from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib import OUT_DIR, export_glb, ground, kind_mat, lathe, lin, render, reset, shade, sphere  # noqa: E402
+from lib import KINDS, OUT_DIR, export_glb, ground, kind_mat, lathe, lin, render, reset, shade, sphere  # noqa: E402
 
-PREV_DIR = '/private/tmp/claude-501/s/656368451381/scratchpad/publiek2'
+PREV_DIR = os.environ.get('SPEC_PREV', '/private/tmp/claude-501/s/186170609753/scratchpad/publiek')
 
 # Basismaten van een volwassene (Blender-coördinaten, +X = gezicht). Gelijk
 # aan build_spectators.py zodat houdingen en ankerpunten hetzelfde blijven.
@@ -167,6 +167,11 @@ def append(dst, src, xf=None):
     """Kopieert src (bmesh met 'tag'-laag) in dst."""
     ls = src.faces.layers.int.get('tag')
     ld = dst.faces.layers.int.get('tag') or dst.faces.layers.int.new('tag')
+    us = src.loops.layers.uv.get('fuv')
+    ud = None
+    if us is not None:
+        ud = dst.loops.layers.uv.get('fuv') or dst.loops.layers.uv.new('fuv')
+        ld = dst.faces.layers.int.get('tag')
     vm = {v: dst.verts.new(xf @ v.co if xf is not None else v.co) for v in src.verts}
     for f in src.faces:
         try:
@@ -175,6 +180,9 @@ def append(dst, src, xf=None):
             continue
         nf[ld] = f[ls] if ls is not None else 0
         nf.smooth = f.smooth
+        if ud is not None:
+            for a, b in zip(nf.loops, f.loops):
+                a[ud].uv = b[us].uv
 
 
 def tris(bm):
@@ -400,10 +408,20 @@ def cap_front(tb, c, axis, r, tag, segs=8, rings=3, maxang=80.0):
             tb.face_out([A[j], A[(j + 1) % segs], B[(j + 1) % segs], B[j]], tag, c)
 
 
-def slab(tb, P, th, tagfn, smooth=True):
+def slab(tb, P, th, tagfn, smooth=True, uvs=None):
     """Gesloten plaat met dikte th rond een raster punten P[i][j] (vlag, cape).
-    tagfn(i, j) = label van cel (i, j)."""
+    tagfn(i, j) = label van cel (i, j). uvs = (U, V): de plaat krijgt een
+    UV-laag 'fuv' (voor de textuur van een vlag: kleur per texel i.p.v. per cel)."""
     nu, nv = len(P) - 1, len(P[0]) - 1
+    ful = None
+    if uvs is not None:
+        ful = tb.bm.loops.layers.uv.get('fuv') or tb.bm.loops.layers.uv.new('fuv')
+    vuv = {}
+
+    def setuv(f):
+        if f is not None and ful is not None:
+            for lp in f.loops:
+                lp[ful].uv = vuv[lp.vert]
     N = {}
     for i in range(nu + 1):
         for j in range(nv + 1):
@@ -412,12 +430,15 @@ def slab(tb, P, th, tagfn, smooth=True):
             N[i, j] = du.cross(dv).normalized()
     F = {(i, j): tb.v(P[i][j] + N[i, j] * th / 2) for i in range(nu + 1) for j in range(nv + 1)}
     B = {(i, j): tb.v(P[i][j] - N[i, j] * th / 2) for i in range(nu + 1) for j in range(nv + 1)}
+    if uvs is not None:
+        for (i, j), v in list(F.items()) + list(B.items()):
+            vuv[v] = (uvs[0][i], uvs[1][j])
     for i in range(nu):
         for j in range(nv):
             n = (N[i, j] + N[i + 1, j + 1]).normalized()
             t = tagfn(i, j)
-            tb.face_out([F[i, j], F[i + 1, j], F[i + 1, j + 1], F[i, j + 1]], t, Dir(n), smooth=smooth)
-            tb.face_out([B[i, j], B[i + 1, j], B[i + 1, j + 1], B[i, j + 1]], t, Dir(-n), smooth=smooth)
+            setuv(tb.face_out([F[i, j], F[i + 1, j], F[i + 1, j + 1], F[i, j + 1]], t, Dir(n), smooth=smooth))
+            setuv(tb.face_out([B[i, j], B[i + 1, j], B[i + 1, j + 1], B[i, j + 1]], t, Dir(-n), smooth=smooth))
     cen = sum((p for row in P for p in row), Vector()) / ((nu + 1) * (nv + 1))
     edge = []
     for i in range(nu):
@@ -426,7 +447,7 @@ def slab(tb, P, th, tagfn, smooth=True):
         edge += [((0, j), (0, j + 1), (0, j)), ((nu, j), (nu, j + 1), (nu - 1, j))]
     for a, b, cell in edge:
         mid = (P[a[0]][a[1]] + P[b[0]][b[1]]) / 2
-        tb.face_out([F[a], F[b], B[b], B[a]], tagfn(*cell), Dir(mid - cen + Vector((1e-6, 0, 0))), smooth=False)
+        setuv(tb.face_out([F[a], F[b], B[b], B[a]], tagfn(*cell), Dir(mid - cen + Vector((1e-6, 0, 0))), smooth=False))
 
 
 # ------------------------------------------------------------------ remesh / decimate
@@ -1424,7 +1445,10 @@ def arm_raw(lk, arm, side, gc, frame, lod, W):
 
 def cloth(tb, origin, w, h, kind, side, hi):
     """Wapperend doek met dikte vanaf de stok (origin = bovenhoek aan de stok)."""
-    nu, nv = (26, 16) if hi else (8, 5)  # fijn genoeg voor het Bretonse ruitjesveld en het Baskische kruis
+    # hoog detail: de kleur komt per texel uit de textuur (label flag_<soort> +
+    # UV-laag), het raster hoeft alleen de plooien te volgen; laag detail:
+    # kleur per cel
+    nu, nv = (14, 8) if hi else (8, 5)
     bu, bvv = FLAG_BREAKS.get(kind, ([], []))
     def lines(n, br):
         gap = 0.5 / n
@@ -1445,7 +1469,10 @@ def cloth(tb, origin, w, h, kind, side, hi):
 
     def col(i, j):
         return '#%06x:mat' % flag_color(kind, (U[i] + U[i + 1]) / 2, (V[j] + V[j + 1]) / 2)
-    slab(tb, P, 0.004, col)
+    if hi:
+        slab(tb, P, 0.004, lambda i, j: 'flag_' + kind, uvs=(U, V))
+    else:
+        slab(tb, P, 0.004, col)
 
 
 def devil_cape(tb, hi):
@@ -1616,6 +1643,8 @@ def color_of(name, p, lk, ctx):
         return 0x161618
     if name == 'dot':
         return fabric(0xd8131b)
+    if name.startswith('flag_'):
+        return 0xf4f4f2  # de echte kleur komt per texel uit de textuur (texel_rgb)
     if name == 'trident':
         return 0xc8261a
     if name == 'trident_y':
@@ -1633,20 +1662,225 @@ def variation(name, co):
     return 1.0 + 0.05 * noise.noise(co * 7.0) + 0.025 * noise.noise(co * 31.0)
 
 
-def make_mesh(name, bm, lk, ctx):
-    """bmesh (labels + AO) → mesh met vertexkleur 'Col' en gedeelde materialen."""
+# ------------------------------------------------------------------ texturen
+#
+# Hoog detail: elk deel (romp, arm) krijgt een uitgevouwen UV-kaart en een
+# eigen afbeelding. Per texel wordt de kleur uitgerekend op het punt op het
+# lichaam waar die texel ligt: zo zijn patroonranden, lippen, haarlokken,
+# naden en vlaggen scherp, los van de grootte van de driehoeken. De
+# vertexkleur draagt alleen nog de ambient occlusion (spel: textuur × AO).
+
+TEX = {'body': 768, 'arm': 256, 'flag': 448}
+CONST_TAGS = {'eye', 'iris', 'pupil', 'teeth', 'lens', 'frame', 'sole', 'horn', 'banana_in', 'stem', 'cape',
+              'trident', 'trident_y', 'dot'}
+CLOTH_TAGS = {'top', 'sleeve', 'collar', 'bottom', 'hat', 'hat2', 'pack', 'strap', 'wig'}
+
+
+def _rgb(c):
+    return ((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255
+
+
+def emblem(lk, seed, p):
+    """Opdruk op de borst van een effen shirt: 0 = geen, anders dekking 0..1."""
+    if lk.pattern is not None or lk.top_kind not in ('tee', 'long') or p.x < 0.03:
+        return 0.0
+    kind = seed % 3
+    if kind == 0:  # ring
+        r = math.hypot(p.y, p.z - 1.275)
+        return 1.0 if 0.034 < r < 0.047 or r < 0.014 else 0.0
+    if kind == 1:  # drie regels 'tekst'
+        for z, w in ((1.305, 0.085), (1.278, 0.06), (1.251, 0.074)):
+            if abs(p.z - z) < 0.0075 and abs(p.y) < w and int((p.y + 1) * 62) % 5 != 0:
+                return 1.0
+    return 0.0
+
+
+def texel_rgb(nm, p, lk, ctx, uv, seed):
+    """Kleur (sRGB 0..1) van label nm op lichaamspunt p; uv = vlag-UV of None."""
+    if nm.startswith('flag_'):
+        c = _rgb(flag_color(nm[5:], uv[0], uv[1]))
+        k = 1.0 + 0.05 * noise.noise(p * 9.0) - 0.05 * abs(math.sin(uv[0] * 9.0 + uv[1] * 2.0)) ** 6
+        return c[0] * k, c[1] * k, c[2] * k
+    c = _rgb(color_of(nm, p, lk, ctx))
+    k = 1.0
+    if nm in ('skin', 'hand') or (nm in ('leg', 'top') and color_of(nm, p, lk, ctx) == lk.skin):
+        k = 1.0 + 0.045 * noise.noise(p * 14.0) + 0.02 * noise.noise(p * 45.0) + 0.014 * noise.noise(p * 170.0)
+    elif nm in ('hair', 'beard', 'brow'):
+        k = 1.0 + 0.16 * noise.noise(Vector((p.x * 30, p.y * 30, p.z * 90))) \
+            + 0.1 * noise.noise(Vector((p.x * 110, p.y * 110, p.z * 300)))
+    elif nm in CLOTH_TAGS or nm in ('leg', 'shoe'):
+        # stof: zachte plooien, fijne draad
+        k = 1.0 + 0.05 * noise.noise(p * 7.0) + 0.03 * noise.noise(p * 31.0) \
+            + 0.012 * math.sin(p.z * 2100.0) + 0.012 * math.sin((p.x + p.y) * 1500.0)
+        ang = math.atan2(p.y, p.x)
+        if nm == 'top':
+            e = emblem(lk, seed, p)
+            if e > 0:
+                dark = (c[0] + c[1] + c[2]) > 1.6
+                d = (0.12, 0.13, 0.16) if dark else (0.93, 0.92, 0.88)
+                c = tuple(c[i] + (d[i] - c[i]) * 0.85 * e for i in range(3))
+            # zijnaden en zoom
+            if abs(abs(ang) - math.pi / 2) < 0.022 and p.z < 1.36:
+                k *= 0.9
+            w = top_waist(lk)
+            if 0 < p.z - w < 0.012:
+                k *= 0.88
+        elif nm == 'bottom':
+            w = top_waist(lk)
+            if abs(abs(ang) - math.pi / 2) < 0.025:
+                k *= 0.84  # zijnaad
+            if p.z > w - 0.035:
+                k *= 0.86 if p.z > w - 0.03 else 0.7  # tailleband met stiksel
+            if p.x > 0.02 and abs(p.y) < 0.004 and p.z > w - 0.13:
+                k *= 0.8  # gulp
+            if p.x < -0.02 and lk.bottom_kind in ('shorts', 'trousers'):
+                # achterzakken: omtrek
+                for sgn in (1, -1):
+                    y, z = p.y * sgn - 0.085, p.z - (w - 0.115)
+                    if abs(y) < 0.048 and abs(z) < 0.05 and (abs(abs(y) - 0.044) < 0.004 or abs(abs(z) - 0.046) < 0.004):
+                        k *= 0.8
+            elif p.x > 0.0 and lk.bottom_kind in ('shorts', 'trousers'):
+                # steekzakken: schuine lijn vanaf de tailleband
+                for sgn in (1, -1):
+                    y = p.y * sgn
+                    if 0.06 < y < 0.14 and abs((p.z - (w - 0.04)) + (0.14 - y) * 0.9) < 0.004:
+                        k *= 0.8
+        elif nm == 'shoe':
+            if p.x > 0.06 and abs(math.sin(p.x * 260.0)) > 0.86 and abs(abs(p.y) - 0.09) < 0.022 and p.z > 0.05:
+                k *= 0.62  # veters
+    return min(1.0, c[0] * k), min(1.0, c[1] * k), min(1.0, c[2] * k)
+
+
+def bake_texture(me, tags, lk, ctx, size, seed):
+    """Rastert alle driehoeken in UV-ruimte en kleurt elke texel (texel_rgb)."""
+    import numpy as np
+    img = np.zeros((size, size, 3), np.float32)
+    cov = np.zeros((size, size), bool)
+    uvd = me.uv_layers['UVMap'].data
+    fl = me.uv_layers.get('fuv')
+    fud = fl.data if fl is not None else None
+    me.calc_loop_triangles()
+    V = me.vertices
+    sc = ctx['scale']
+    const = {}
+    for lt in me.loop_triangles:
+        nm = tags[lt.polygon_index]
+        la, lb, lc = lt.loops
+        ax, ay = uvd[la].uv[0] * size, uvd[la].uv[1] * size
+        bx, by = uvd[lb].uv[0] * size, uvd[lb].uv[1] * size
+        cx, cy = uvd[lc].uv[0] * size, uvd[lc].uv[1] * size
+        den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(den) < 1e-9:
+            continue
+        pa, pb, pc = (V[i].co / sc for i in lt.vertices)
+        fa = fb = fc = None
+        if fud is not None and nm.startswith('flag_'):
+            fa, fb, fc = fud[la].uv, fud[lb].uv, fud[lc].uv
+        fixed = None
+        if nm[0] == '#' or nm in CONST_TAGS:
+            fixed = const.get(nm)
+            if fixed is None:
+                fixed = const[nm] = _rgb(color_of(nm, pa, lk, ctx))
+        x0, x1 = max(0, int(min(ax, bx, cx) - 1)), min(size - 1, int(max(ax, bx, cx) + 1))
+        y0, y1 = max(0, int(min(ay, by, cy) - 1)), min(size - 1, int(max(ay, by, cy) + 1))
+        for y in range(y0, y1 + 1):
+            py = y + 0.5
+            row, crow = img[y], cov[y]
+            for x in range(x0, x1 + 1):
+                px = x + 0.5
+                wa = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den
+                wb = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den
+                wc = 1.0 - wa - wb
+                m = min(wa, wb, wc)
+                # net buiten de driehoek: alleen als die texel nog leeg is (randen)
+                if m < -0.35 or (m < 0 and crow[x]):
+                    continue
+                if fixed is not None:
+                    row[x] = fixed
+                else:
+                    wa2, wb2 = min(1.0, max(0.0, wa)), min(1.0, max(0.0, wb))
+                    wc2 = max(0.0, 1.0 - wa2 - wb2)
+                    p = pa * wa2 + pb * wb2 + pc * wc2
+                    uv = None if fa is None else (fa[0] * wa2 + fb[0] * wb2 + fc[0] * wc2,
+                                                  fa[1] * wa2 + fb[1] * wb2 + fc[1] * wc2)
+                    row[x] = texel_rgb(nm, p, lk, ctx, uv, seed)
+                if m >= 0:
+                    crow[x] = True
+    # rand rond de eilanden opvullen (mipmaps en JPEG lekken anders zwart)
+    filled = img.any(axis=2) | cov
+    for _ in range(8):
+        acc = np.zeros_like(img)
+        cnt = np.zeros((size, size), np.float32)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            sm = np.roll(filled, (dy, dx), (0, 1))
+            acc += np.roll(img, (dy, dx), (0, 1)) * sm[..., None]
+            cnt += sm
+        new = (~filled) & (cnt > 0)
+        img[new] = acc[new] / cnt[new][:, None]
+        filled |= new
+    im = bpy.data.images.new(me.name + '_tex', size, size, alpha=False)
+    rgba = np.ones((size, size, 4), np.float32)
+    rgba[..., :3] = img
+    im.pixels.foreach_set(rgba.ravel())
+    im.pack()
+    return im
+
+
+def unwrap(me):
+    """Smart UV Project in een nieuwe laag 'UVMap' (headless)."""
+    o = bpy.data.objects.new('uvtmp', me)
+    bpy.context.scene.collection.objects.link(o)
+    bpy.context.view_layer.update()
+    for ob in bpy.context.view_layer.objects:
+        ob.select_set(False)
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    me.uv_layers.active = me.uv_layers.new(name='UVMap')
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.008)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.data.objects.remove(o)
+
+
+def tex_mat(name, kd, img):
+    rough, metal, _ = KINDS[kd]
+    m = bpy.data.materials.new(f'{name}_{kd}')
+    m.use_nodes = True
+    nt = m.node_tree
+    b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    t = nt.nodes.new('ShaderNodeTexImage')
+    t.image = img
+    nt.links.new(t.outputs['Color'], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = rough
+    b.inputs['Metallic'].default_value = metal
+    m.use_backface_culling = True
+    return m
+
+
+def make_mesh(name, bm, lk, ctx, tex=None):
+    """bmesh (labels + AO) → mesh met vertexkleur 'Col' en gedeelde materialen.
+    tex = 'body' | 'arm': met UV's en een eigen kleurtextuur (zie hierboven);
+    de vertexkleur is dan alleen de AO."""
     tl = bm.faces.layers.int['tag']
     al = bm.verts.layers.float.get('ao')
     cl = bm.loops.layers.float_color.new('Col')
     kinds = []
     cache = {}
     vcache = {}
+    tags = []
     for f in bm.faces:
         nm = TAGS[f[tl]]
+        tags.append(nm)
         kd = tag_kind(nm)
         if kd not in kinds:
             kinds.append(kd)
         f.material_index = kinds.index(kd)
+        if tex:
+            for lp in f.loops:
+                ao = lp.vert[al] if al is not None else 1.0
+                lp[cl] = (ao, ao, ao, 1.0)
+            continue
         cen = f.calc_center_median()
         key = None if nm in ('skin', 'top', 'leg', 'hat', 'hat2') else nm
         if key is not None and key in cache:
@@ -1669,10 +1903,21 @@ def make_mesh(name, bm, lk, ctx):
         bm.verts.layers.float.remove(al)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
-    for kd in kinds:
-        m = kind_mat(kd)
-        m.use_backface_culling = True  # zoals in het spel (FrontSide)
-        me.materials.append(m)
+    if tex:
+        size = TEX['flag'] if (tex == 'arm' and me.uv_layers.get('fuv') is not None) else TEX[tex]
+        unwrap(me)
+        img = bake_texture(me, tags, lk, ctx, size, sum(map(ord, name.split('_Arm')[0])))
+        if me.uv_layers.get('fuv') is not None:
+            me.uv_layers.remove(me.uv_layers['fuv'])
+        for kd in kinds:
+            me.materials.append(tex_mat(name, kd, img))
+    else:
+        if me.uv_layers.get('fuv') is not None:
+            me.uv_layers.remove(me.uv_layers['fuv'])
+        for kd in kinds:
+            m = kind_mat(kd)
+            m.use_backface_culling = True  # zoals in het spel (FrontSide)
+            me.materials.append(m)
     me.color_attributes.active_color = me.color_attributes['Col']
     me.color_attributes.default_color_name = 'Col'
     return me
@@ -1892,10 +2137,10 @@ class Person:
     def ctx(self):
         return {'hinv': self.HX.inverted(), 'scale': self.scale}
 
-    def to_objects(self, coll, data):
+    def to_objects(self, coll, data, tex=False):
         lk = self.lk
         ctx = self.ctx()
-        root = bpy.data.objects.new(self.name, make_mesh(self.name, data['body'], lk, ctx))
+        root = bpy.data.objects.new(self.name, make_mesh(self.name, data['body'], lk, ctx, 'body' if tex else None))
         coll.objects.link(root)
         root['kid'] = self.kid
         if self.extra == 'sign':
@@ -1904,7 +2149,7 @@ class Person:
         for side, suffix in ((1, 'ArmL'), (-1, 'ArmR')):
             Sh = SHOULDER.copy()
             Sh.y *= side
-            me = make_mesh(f'{self.name}_{suffix}', data['L' if side == 1 else 'R'], lk, ctx)
+            me = make_mesh(f'{self.name}_{suffix}', data['L' if side == 1 else 'R'], lk, ctx, 'arm' if tex else None)
             me.transform(Matrix.Translation(-Sh * self.scale))
             o = bpy.data.objects.new(f'{self.name}_{suffix}', me)
             coll.objects.link(o)
@@ -2011,7 +2256,7 @@ def build_set(coll, people, lod):
             for k in ('body', 'L', 'R'):
                 data[k].free()
             f *= (BUDGET[lod] / data['tris']) * 0.97
-        roots.append(p.to_objects(coll, data))
+        roots.append(p.to_objects(coll, data, tex=lod == 'hi'))
         report[p.name] = data['tris']
         for k in ('body', 'L', 'R'):
             data[k].free()
@@ -2092,7 +2337,7 @@ def main():
         roots, report = build_set(coll, people, lod)
         out[lod] = report
         if not only:
-            out[lod + '_bytes'] = export_glb(roots, os.path.join(OUT_DIR, fname))
+            out[lod + '_bytes'] = export_glb(roots, os.path.join(OUT_DIR, fname), textures=lod == 'hi')
         if do_render:
             g = ground(coll, 40) if not bpy.data.objects.get('PrevGround') else None
             del g

@@ -507,8 +507,9 @@ def empty(coll, name, loc=(0, 0, 0), parent=None):
     return o
 
 
-def export_glb(objs, path):
-    """Exporteert de gegeven objecten (en hun kinderen) naar één GLB."""
+def export_glb(objs, path, textures=False):
+    """Exporteert de gegeven objecten (en hun kinderen) naar één GLB.
+    textures: met UV's en de afbeeldingen van de materialen (als JPEG)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     sel = set()
 
@@ -521,11 +522,13 @@ def export_glb(objs, path):
     bpy.context.view_layer.update()  # nieuwe objecten staan pas daarna in de view layer
     for o in bpy.context.view_layer.objects:
         o.select_set(o in sel)
+    extra = dict(export_texcoords=True, export_image_format='JPEG', export_image_quality=84) if textures \
+        else dict(export_texcoords=False)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_apply=True, export_yup=True,
-        export_extras=True, export_cameras=False, export_lights=False, export_texcoords=False,
+        export_extras=True, export_cameras=False, export_lights=False,
         export_normals=True, export_vertex_color='ACTIVE', export_animations=False,
-        export_materials='EXPORT')
+        export_materials='EXPORT', **extra)
     return os.path.getsize(path)
 
 
