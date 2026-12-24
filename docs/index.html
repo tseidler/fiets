@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -285,59 +285,59 @@
       body.mobile .go-row { font-size: 14px; }
     }
   </style>
-  <script type="module" crossorigin src="./assets/index-DKcJ62zq.js"></script>
+  <script type="module" crossorigin src="./assets/index-I57MNswd.js"></script>
 </head>
 <body>
   <div id="ui">
     <div id="screen-title" class="screen">
       <div class="logo">FIETS!</div>
-      <div class="subtitle">Rij met het peloton mee, verdeel je krachten en kom als eerste over de streep</div>
-      <div class="blink d-only">DRUK OP ENTER OM TE STARTEN</div>
-      <div class="blink m-only">TIK OM TE STARTEN</div>
+      <div class="subtitle">Ride with the peloton, pace your effort and be first across the line</div>
+      <div class="blink d-only">PRESS ENTER TO START</div>
+      <div class="blink m-only">TAP TO START</div>
       <div class="touch-help m-only">
-        <b>Sleep ↔</b> sturen<br>
-        <b>Sleep ↕</b> harder / zachter trappen<br>
-        <b>Verder omlaag op 0 W</b> remmen<br>
-        <b>Tik of schud</b> springen<br>
-        <small>Speelt staand en liggend</small>
+        <b>Drag ↔</b> steer<br>
+        <b>Drag ↕</b> pedal harder / easier<br>
+        <b>Further down at 0 W</b> brake<br>
+        <b>Tap or shake</b> jump<br>
+        <small>Plays in portrait and landscape</small>
       </div>
-      <div id="ios-tip" class="touch-help m-only hidden"><small>Zonder adresbalk spelen: tik op <b>Deel</b> en kies <b>Zet op beginscherm</b></small></div>
+      <div id="ios-tip" class="touch-help m-only hidden"><small>Play without the address bar: tap <b>Share</b> and choose <b>Add to Home Screen</b></small></div>
       <div class="controls d-only">
-        <span class="keys"><span class="key">W</span><span class="key">S</span><span class="or">of</span><span class="key">I</span><span class="key">K</span></span>
-        <span class="lbl">Harder / zachter trappen</span>
-        <span class="keys"><span class="key">A</span><span class="key">D</span><span class="or">of</span><span class="key">J</span><span class="key">L</span></span>
-        <span class="lbl">Sturen</span>
+        <span class="keys"><span class="key">W</span><span class="key">S</span><span class="or">or</span><span class="key">I</span><span class="key">K</span></span>
+        <span class="lbl">Pedal harder / easier</span>
+        <span class="keys"><span class="key">A</span><span class="key">D</span><span class="or">or</span><span class="key">J</span><span class="key">L</span></span>
+        <span class="lbl">Steer</span>
         <span class="keys"><span class="key">S</span></span>
-        <span class="lbl">Remmen<small>vasthouden op 0 W</small></span>
-        <span class="keys"><span class="key">SPATIE</span></span>
-        <span class="lbl">Springen</span>
+        <span class="lbl">Brake<small>hold at 0 W</small></span>
+        <span class="keys"><span class="key">SPACE</span></span>
+        <span class="lbl">Jump</span>
         <span class="keys"><span class="key">F</span></span>
         <span class="lbl">Power-up</span>
         <span class="keys"><span class="key">V</span></span>
-        <span class="lbl">Camera<small>schouder · achter · ik</small></span>
+        <span class="lbl">Camera<small>shoulder · rear · first-person</small></span>
         <span class="keys"><span class="key">P</span></span>
-        <span class="lbl">Pauze</span>
+        <span class="lbl">Pause</span>
         <span class="keys"><span class="key">Q</span></span>
-        <span class="lbl">Beeldkwaliteit</span>
+        <span class="lbl">Graphics quality</span>
         <span class="keys"><span class="key">ESC</span></span>
         <span class="lbl">Menu</span>
       </div>
       <div class="tips d-only">
-        <b>Stamina:</b> boven je basiswattage loopt hij leeg — is hij op, dan moet je even rustig trappen<br>
-        <b>Uit de wind:</b> in het wiel van een ander kost hetzelfde tempo minder en komt je stamina terug
+        <b>Stamina:</b> it drains above your base power — once it is empty you have to ease off for a while<br>
+        <b>Out of the wind:</b> on someone else's wheel the same pace costs less and your stamina comes back
       </div>
     </div>
 
     <div id="screen-select" class="screen hidden">
       <h1 id="select-title"></h1>
       <div id="select-cards"></div>
-      <div class="hint d-only">◀ ▶ kiezen &nbsp;·&nbsp; ENTER bevestigen &nbsp;·&nbsp; ESC terug</div>
-      <div class="tbtn-row m-only"><button class="tbtn" data-key="Escape">‹ TERUG</button><button class="tbtn main" data-key="Enter">KIES ›</button></div>
+      <div class="hint d-only">◀ ▶ choose &nbsp;·&nbsp; ENTER confirm &nbsp;·&nbsp; ESC back</div>
+      <div class="tbtn-row m-only"><button class="tbtn" data-key="Escape">‹ BACK</button><button class="tbtn main" data-key="Enter">SELECT ›</button></div>
     </div>
 
     <div id="hud" class="hidden">
       <div id="touch-ui" class="m-only"><button class="tbtn" data-key="KeyP">❚❚</button><button class="tbtn" data-key="Escape">✕ STOP</button></div>
-      <div id="hud-speed"><b id="speed-num">0</b> km/u</div>
+      <div id="hud-speed"><b id="speed-num">0</b> km/h</div>
       <div id="hud-power">
         <div class="num"><b id="power-num">0</b> W</div>
         <div class="meter"><i id="power-fill"></i><span id="power-ftp"></span></div>
@@ -345,7 +345,7 @@
           <div class="meter-label">STAMINA</div>
           <div class="meter"><i id="stamina-fill"></i></div>
         </div>
-        <div id="hud-draft" class="hidden">💨 UIT DE WIND</div>
+        <div id="hud-draft" class="hidden">💨 OUT OF THE WIND</div>
         <div id="hud-corner" class="hidden"></div>
       </div>
       <div id="hud-dist">0 m</div>
@@ -360,7 +360,7 @@
         <div id="item-fx"></div>
       </div>
       <div id="hud-keys">
-        <span id="hud-jump-hint">W/S = harder/zachter &nbsp;·&nbsp; A/D = sturen &nbsp;·&nbsp; SPATIE = springen &nbsp;·&nbsp; V = camera</span>
+        <span id="hud-jump-hint">W/S = harder/easier &nbsp;·&nbsp; A/D = steer &nbsp;·&nbsp; SPACE = jump &nbsp;·&nbsp; V = camera</span>
       </div>
     </div>
 
@@ -371,8 +371,8 @@
     <div id="screen-gameover" class="screen hidden">
       <h1 id="go-title">CHUTE FINALE !</h1>
       <div id="go-stats"></div>
-      <div class="blink d-only">ENTER = OPNIEUW &nbsp;·&nbsp; ESC = MENU</div>
-      <div class="tbtn-row m-only"><button class="tbtn main" data-key="Enter">OPNIEUW</button><button class="tbtn" data-key="Escape">MENU</button></div>
+      <div class="blink d-only">ENTER = RETRY &nbsp;·&nbsp; ESC = MENU</div>
+      <div class="tbtn-row m-only"><button class="tbtn main" data-key="Enter">RETRY</button><button class="tbtn" data-key="Escape">MENU</button></div>
     </div>
   </div>
 </body>
