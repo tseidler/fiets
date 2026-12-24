@@ -16,8 +16,9 @@ spelassen (rijrichting +z, y-up, grond op y=0, wielstraal 0.34) met rechts op
 -x, zoals bij een renner die naar +z kijkt.
 
 Objecten per model (namen zijn contract met bikeModels.js):
-  Frame   kader (+ voorvork bij racefietsen), één vloeiend carbon-oppervlak
-          (voxel-remesh van losse buizen). Materialen Frame_* worden in het spel
+  Frame   kader, één vloeiend carbon-oppervlak: voxel-remesh van losse buizen,
+          waarna fill_concave() elke buisverbinding opvult tot een ronde
+          overgang (zoals een gegoten carbon kader). Materialen Frame_* worden in het spel
           in de kleur van de gekozen variant getint, FrameShade_* donkerder.
           Custom props 'hands' / 'elbows' (glTF-coördinaten) = handanker voor de
           renner.
@@ -35,6 +36,7 @@ import os
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 R = 0.34          # buitenstraal band = WHEEL_R in src/bikeModels.js
@@ -350,9 +352,55 @@ def apply_mods(o):
         bpy.data.meshes.remove(old)
 
 
-def finish_frame(mb, coll, voxel=0.0022, faces=18000, smooth=4, paint=None):
-    """Voxel-remesh van alle kaderbuizen tot één naadloos oppervlak met
-    afgeronde verbindingen, daarna decimeren en materialen per zone."""
+def fill_concave(o, iters, step=0.5):
+    """Vult holle overgangen op: elk hoekpunt schuift naar het gemiddelde van
+    zijn buren, maar alleen naar buiten (langs de normaal). Bolle vormen (de
+    buizen zelf) blijven dus precies zoals ze zijn; waar buizen op elkaar
+    aansluiten groeit een vloeiende, zeepvlies-achtige overgang. Meer iters =
+    grotere afronding (bereik ~ wortel(iters) x maaswijdte)."""
+    me = o.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    n = len(me.vertices)
+    co = np.empty(n * 3, dtype=np.float64)
+    me.vertices.foreach_get('co', co)
+    co = co.reshape(n, 3)
+    tri = np.empty(len(me.polygons) * 3, dtype=np.int32)
+    me.polygons.foreach_get('vertices', tri)
+    tri = tri.reshape(-1, 3)
+    # gerichte randen: in een gesloten mesh komt elke richting één keer voor
+    src = np.concatenate([tri[:, 0], tri[:, 1], tri[:, 2]])
+    dst = np.concatenate([tri[:, 1], tri[:, 2], tri[:, 0]])
+    deg = np.maximum(np.bincount(src, minlength=n), 1)[:, None]
+
+    def normals():
+        fn = np.cross(co[tri[:, 1]] - co[tri[:, 0]], co[tri[:, 2]] - co[tri[:, 0]])
+        vn = np.zeros((n, 3))
+        for k in range(3):
+            for c in range(3):
+                vn[:, c] += np.bincount(tri[:, k], weights=fn[:, c], minlength=n)
+        return vn / np.maximum(np.linalg.norm(vn, axis=1), 1e-12)[:, None]
+
+    # normalen naar buiten? (getekend volume > 0)
+    sign = 1.0 if np.einsum('ij,ij->i', co[tri[:, 0]], np.cross(co[tri[:, 1]], co[tri[:, 2]])).sum() > 0 else -1.0
+    vn = None
+    for it in range(iters):
+        if it % 4 == 0:
+            vn = normals() * sign
+        avg = np.stack([np.bincount(src, weights=co[dst, c], minlength=n) for c in range(3)], axis=1) / deg
+        h = np.maximum(np.einsum('ij,ij->i', avg - co, vn), 0.0)
+        co += vn * (h * step)[:, None]
+    me.vertices.foreach_set('co', co.ravel())
+    me.update()
+
+
+def finish_frame(mb, coll, voxel=0.0022, faces=18000, smooth=4, paint=None, fillet=0):
+    """Voxel-remesh van alle kaderbuizen tot één naadloos oppervlak; fillet > 0
+    vult daarna de verbindingen op tot ronde overgangen (fill_concave),
+    daarna decimeren en materialen per zone."""
     o = mb.to_object(coll)
     rm = o.modifiers.new('remesh', 'REMESH')
     rm.mode = 'VOXEL'
@@ -363,6 +411,12 @@ def finish_frame(mb, coll, voxel=0.0022, faces=18000, smooth=4, paint=None):
         sm.factor = 0.5
         sm.iterations = smooth
     apply_mods(o)
+    if fillet:
+        fill_concave(o, fillet)
+        sm = o.modifiers.new('smooth', 'SMOOTH')
+        sm.factor = 0.5
+        sm.iterations = 2
+        apply_mods(o)
     n = len(o.data.polygons)
     if n > faces:
         dc = o.modifiers.new('dec', 'DECIMATE')
@@ -653,7 +707,7 @@ def stem(mb, ax, t0, t1, length, ang, m, spacer_m, w=0.032, d=0.036, ex=3.0):
     return clamp
 
 
-def drop_bar(mb, cs, ch, mats, half=0.2, aero=False, tape=None):
+def drop_bar(mb, cs, ch, mats, half=0.2, aero=False, tape=None, wing=True):
     tape = tape or mats['tape']
     for sx in (-1, 1):
         start = [(sx * 0.17, cs, ch)] if aero else [(0, cs, ch), (sx * 0.08, cs, ch), (sx * 0.17, cs + 0.004, ch)]
@@ -667,9 +721,58 @@ def drop_bar(mb, cs, ch, mats, half=0.2, aero=False, tape=None):
         sweep(mb, [(sx * half, cs + 0.108, ch + 0.02), (sx * (half + 0.004), cs + 0.118, ch - 0.04),
                    (sx * (half + 0.006), cs + 0.095, ch - 0.1)],
               0.011, [0.022, 0.016, 0.011], mats['carbon'], segs=8, ex=2.5, per=4)
-    if aero:
+    if aero and wing:
         sweep(mb, [(-0.175, cs, ch), (0.175, cs, ch)], 0.016, 0.05, mats['carbon'], segs=16, ex=3, per=1)
     return [half, ch + 0.058, cs + 0.082]
+
+
+def cockpit(front, coll, ax, t0, w0, d0, length, ang, mats, tape=None, half=0.2):
+    """Geïntegreerd carbon stuur uit één stuk: de kap op het balhoofd loopt
+    door in de stuurpen en die in de platte bovenkant van het stuur (één
+    remesh met opgevulde overgangen). t0 = bovenkant balhoofd op de stuuras,
+    (w0, d0) = de doorsnede daar, zodat de kap het balhoofd voortzet. Daarna
+    de bochten met stuurlint en de remgrepen (drop_bar). front moet 'carbon'
+    als eerste materiaal hebben. Geeft het handanker terug."""
+    car = mats['carbon']
+    c = MB('CockpitTmp')
+    c.mi(car)
+    ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    base = ax(t0 + 0.03)
+    clamp = (base[0] + ca * length, base[1] + sa * length)
+    cs, ch = clamp
+    sweep(c, [(0, *ax(t0 + 0.001)), (0, *ax(t0 + 0.02)), (0, *ax(t0 + 0.046))],
+          [w0, w0 * 0.95, 0.034], [d0, d0 * 0.9, 0.04], car, segs=20, ex=2.6, per=3)
+    sweep(c, [(0, base[0] - ca * 0.022, base[1] - sa * 0.022), (0, *lerp2(base, clamp, 0.5)), (0, *clamp),
+              (0, cs + ca * 0.016, ch + sa * 0.016)],
+          [0.04, 0.036, 0.052, 0.04], [0.036, 0.028, 0.022, 0.018], car, segs=20, ex=3, per=4)
+    for sx in (-1, 1):
+        sweep(c, [(0, cs, ch), (sx * 0.06, cs + 0.002, ch), (sx * 0.13, cs + 0.006, ch),
+                  (sx * 0.18, cs + 0.012, ch + 0.001)],
+              [0.02, 0.017, 0.016, 0.024], [0.052, 0.05, 0.044, 0.026], car, segs=16, ex=2.8, per=4)
+    o = finish_frame(c, coll, voxel=0.002, faces=5000, smooth=3, fillet=50)
+    front.bm.from_mesh(o.data)
+    me = o.data
+    bpy.data.objects.remove(o)
+    bpy.data.meshes.remove(me)
+    return drop_bar(front, cs, ch, mats, half=half, aero=True, tape=tape, wing=False)
+
+
+def road_fork(fk, ax, FA, t1, w1, d1, legx, m, leg_w, leg_d, ex=2.4):
+    """Carbon voorvork uit één stuk. De kroon begint op de naad met het
+    balhoofd (stuuras-parameter t1) met dezelfde doorsnede (w1 breed, d1 diep)
+    als de onderkant van het balhoofd. De poten ontspringen binnen die
+    doorsnede en buigen als schouders naar buiten en omlaag langs de band
+    (een omgekeerde U, geen dwarsbalk); finish_frame(fillet=...) vult de boog
+    ertussen op. leg_w/leg_d = breedte/diepte van de poot van schouder tot pad
+    (4 waarden)."""
+    sweep(fk, [(0, *ax(t1)), (0, *ax(t1 - 0.02)), (0, *ax(t1 - 0.036))],
+          [w1, w1 + 0.006, w1 * 0.9], [d1, d1 * 0.98, d1 * 0.85], m, segs=24, ex=2.6, per=3)
+    for sx in (-1, 1):
+        sweep(fk, [(sx * 0.012, *ax(t1 - 0.004)), (sx * 0.033, *ax(t1 - 0.03)), (sx * (legx - 0.002), *ax(t1 - 0.08)),
+                   (sx * legx, *ax(0.22)), (sx * (legx + 0.003), *ax(0.12)),
+                   (sx * (legx + 0.005), FA[0] - 0.032, FA[1] + 0.03), (sx * (legx + 0.005), FA[0], FA[1] - 0.004)],
+              [0.03, 0.032, leg_w[0], leg_w[1], leg_w[2], leg_w[3], leg_w[3] * 0.85],
+              [d1 * 0.9, d1 * 0.86, leg_d[0], leg_d[1], leg_d[2], leg_d[3], leg_d[3] * 0.9], m, segs=14, ex=ex, per=5)
 
 
 def flat_bar(mb, clamp, mats, half=0.36, rise=0.02, grip_m=None):
@@ -745,6 +848,11 @@ def susp_fork(mb, ax, a2c, legx, rs, rl, mats, lower_m=None):
 
 # ------------------------------------------------------------------ racefietsen
 
+# Opvulling van de buisverbindingen (iteraties van fill_concave): het kader
+# krijgt royale overgangen, de vork iets minder (ruimte voor de band).
+FILLET = 140
+FILLET_FORK = 70
+
 def road_common(coll, mats, RA, FA, BB, ax, frame_m, deep, cassette, rings, spoke_n, rotor, cog_x0=0.062):
     """Wielen + aandrijving voor de racefietsen; geeft (parts, info) terug."""
     o = {'tire_h': 0.0145, 'tire_w': 0.0145, 'rim_depth': deep[0], 'rim_w': 0.026, 'spokes': spoke_n,
@@ -789,30 +897,33 @@ def build_cinelli(coll, mats):
     fr = MB('Frame')
     fr.mi(FRAME)
     fr.mi(ACC)
-    HT0, HT1 = ax(0.375), ax(0.56)
-    DT1 = ax(0.405)
-    sweep(fr, [(0, *HT0), (0, *HT1)], [0.054, 0.042], [0.06, 0.046], FRAME, segs=24, per=1)
-    sweep(fr, [(0, *sl(0.495)), (0, *ax(0.532))], [0.034, 0.037], [0.036, 0.042], FRAME, segs=20, per=1)
-    sweep(fr, [(0, *BB), (0, *DT1)], [0.056, 0.05], [0.058, 0.052], FRAME, segs=24, per=1)
-    sweep(fr, [(0, *BB), (0, *sl(0.25)), (0, *sl(0.545))], [0.05, 0.034, 0.034], [0.05, 0.038, 0.036], FRAME,
-          segs=20, per=4)
-    sweep(fr, [(-0.046, *BB), (0.046, *BB)], 0.046, 0.046, FRAME, segs=24, per=1)
+    # Licht klimkader: slanke, ronde buizen, aflopende bovenbuis, verlaagde
+    # achtervork; balhoofd taps (onder breed) en naadloos door in de vorkkroon.
+    T_HT0, T_HT1 = 0.395, 0.56
+    HT_W, HT_D = (0.056, 0.044), (0.066, 0.05)  # (onder, boven)
+    DT1 = ax(0.43)
+    sweep(fr, [(0, *ax(T_HT0)), (0, *ax(0.47)), (0, *ax(T_HT1))], [HT_W[0], 0.046, HT_W[1]],
+          [HT_D[0], 0.052, HT_D[1]], FRAME, segs=24, ex=2.4, per=4)
+    sweep(fr, [(0, *sl(0.47)), (0, *lerp2(sl(0.47), ax(0.528), 0.55)), (0, *ax(0.528))], [0.03, 0.036, 0.044],
+          [0.032, 0.034, 0.042], FRAME, segs=20, ex=2.4, per=4)
+    sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.062, 0.054, 0.05], [0.058, 0.054, 0.058],
+          FRAME, segs=24, ex=2.6, per=4)
+    sweep(fr, [(0, *BB), (0, *sl(0.25)), (0, *sl(0.54))], [0.054, 0.036, 0.034], [0.05, 0.04, 0.038], FRAME,
+          segs=20, ex=2.4, per=4)
+    sweep(fr, [(-0.046, *BB), (0.046, *BB)], 0.05, 0.05, FRAME, segs=24, per=1)
     for sx in (-1, 1):
         sweep(fr, [(sx * 0.028, BB[0] - 0.02, BB[1] - 0.004), (sx * 0.034, BB[0] - 0.13, 0.302),
                    (sx * 0.058, -0.40, 0.322), (sx * 0.064, RA[0] + 0.012, RA[1])],
-              [0.02, 0.018, 0.014, 0.012], [0.03, 0.024, 0.018, 0.016], FRAME, segs=14, per=5)
-        sweep(fr, [(sx * 0.064, RA[0] + 0.012, RA[1] + 0.014), (sx * 0.05, -0.36, 0.56),
-                   (sx * 0.02, *sl(0.488))], [0.012, 0.013, 0.016], [0.014, 0.016, 0.02], FRAME, segs=12, per=5)
+              [0.02, 0.018, 0.014, 0.012], [0.032, 0.026, 0.018, 0.016], FRAME, segs=14, per=5)
+        sweep(fr, [(sx * 0.064, RA[0] + 0.012, RA[1] + 0.014), (sx * 0.05, -0.345, 0.52),
+                   (sx * 0.02, sl(0.41)[0] - 0.012, sl(0.41)[1])], [0.012, 0.013, 0.017], [0.014, 0.017, 0.022], FRAME, segs=12, per=5)
         beam(fr, (sx * 0.064, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.064, RA[0] + 0.03, RA[1] + 0.016),
              0.008, 0.03, FRAME, ex=3)
     fk = MB('Fork')
     fk.mi(FRAME)
     fk.mi(ACC)
-    for sx in (-1, 1):
-        sweep(fk, [(sx * 0.044, *ax(0.385)), (sx * 0.047, *ax(0.25)), (sx * 0.05, *ax(0.13)),
-                   (sx * 0.052, FA[0] - 0.032, FA[1] + 0.03), (sx * 0.052, FA[0], FA[1] - 0.004)],
-              [0.026, 0.022, 0.018, 0.014, 0.012], [0.036, 0.03, 0.024, 0.02, 0.018], FRAME, segs=14, per=5)
-    sweep(fk, [(-0.048, *ax(0.39)), (0.048, *ax(0.39))], 0.028, 0.044, FRAME, segs=16, ex=2.4, per=1)
+    road_fork(fk, ax, FA, T_HT0, HT_W[0], HT_D[0], 0.047, FRAME, [0.028, 0.022, 0.017, 0.013],
+              [0.044, 0.034, 0.025, 0.019])
 
     def paint(x, s, h):
         t, dist = seg_param((s, h), BB, DT1)
@@ -824,18 +935,18 @@ def build_cinelli(coll, mats):
             return ACC
         return None
 
-    frame = finish_frame(fr, coll, paint=paint)
-    finish_frame(fk, coll, faces=3500, paint=paint)
+    frame = finish_frame(fr, coll, paint=paint, fillet=FILLET)
+    finish_frame(fk, coll, faces=4500, paint=paint, fillet=FILLET_FORK)
     text_decal(frame, coll, 'FIETS!', BB, DT1, 0.56, 0.036, 0.026, DEC)
 
     parts = MB('Parts')
-    seatpost(parts, sl, 0.47, 0.655, 0.0272, 0.0272, mats['carbon'])
-    sweep(parts, [(0, *sl(0.525)), (0, *sl(0.55))], 0.042, 0.044, mats['matte'], segs=16, per=1)
+    seatpost(parts, sl, 0.47, 0.655, 0.025, 0.03, mats['carbon'], ex=2.4)
     sp = sl(0.655)
     saddle(parts, sp[0] + 0.02, sp[1] + 0.045, mats['saddle'], mats['alu'])
     front = MB('Front')
-    clamp = stem(front, ax, 0.56, 0.605, 0.11, 11, mats['carbon'], mats['carbon'])
-    hands = drop_bar(front, clamp[0], clamp[1], mats, tape=M('Tape_cinelli', 0x1b2a4a, 0.85))
+    front.mi(mats['carbon'])
+    hands = cockpit(front, coll, ax, T_HT1, HT_W[1], HT_D[1], 0.105, 10, mats,
+                    tape=M('Tape_cinelli', 0x1b2a4a, 0.85))
     o, rmax = road_common(coll, mats, RA, FA, BB, ax, FRAME, (0.032, 0.032, {'wall': mats['tan']}),
                           [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30], [(50, 0.048), (34, 0.04)], 24,
                           (0.08, 0.07))
@@ -857,10 +968,14 @@ def build_giant(coll, mats):
     sl = seat_line(BB, 74)
     fr = MB('Frame')
     fr.mi(FRAME)
-    DT1 = ax(0.395)
-    sweep(fr, [(0, *ax(0.37)), (0, *ax(0.56))], [0.046, 0.04], [0.088, 0.072], FRAME, segs=24, ex=2.8, per=1)
-    sweep(fr, [(0, *sl(0.445)), (0, *lerp2(sl(0.445), ax(0.52), 0.5)), (0, *ax(0.52))], [0.03, 0.034, 0.036],
-          [0.042, 0.04, 0.05], FRAME, segs=20, ex=2.8, per=4)
+    # Aero-kader: diepe, afgeplatte buizen; de bovenbuis wordt naar voren
+    # breder en loopt vlak in het balhoofd, dat naadloos doorgaat in de kroon.
+    T_HT0, T_HT1 = 0.395, 0.56
+    HT_W, HT_D = (0.05, 0.042), (0.092, 0.074)  # (onder, boven)
+    DT1 = ax(0.425)
+    sweep(fr, [(0, *ax(T_HT0)), (0, *ax(T_HT1))], list(HT_W), list(HT_D), FRAME, segs=24, ex=2.8, per=1)
+    sweep(fr, [(0, *sl(0.445)), (0, *lerp2(sl(0.445), ax(0.525), 0.5)), (0, *ax(0.525))], [0.03, 0.038, 0.05],
+          [0.042, 0.036, 0.04], FRAME, segs=20, ex=2.8, per=4)
     sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.05, 0.044, 0.042], [0.07, 0.066, 0.07],
           FRAME, segs=24, ex=3.0, per=4)
     sweep(fr, [(0, *BB), (0, *sl(0.2)), (0, *sl(0.48))], [0.05, 0.034, 0.032], [0.056, 0.06, 0.05], FRAME,
@@ -871,19 +986,16 @@ def build_giant(coll, mats):
                    (sx * 0.058, -0.40, 0.322), (sx * 0.064, RA[0] + 0.012, RA[1])],
               [0.022, 0.02, 0.015, 0.012], [0.036, 0.03, 0.022, 0.018], FRAME, segs=14, ex=2.6, per=5)
         sweep(fr, [(sx * 0.064, RA[0] + 0.012, RA[1] + 0.014), (sx * 0.048, -0.33, 0.49),
-                   (sx * 0.022, *sl(0.31))], [0.012, 0.013, 0.016], [0.02, 0.024, 0.028], FRAME, segs=12,
+                   (sx * 0.022, sl(0.31)[0] - 0.016, sl(0.31)[1])], [0.012, 0.013, 0.016], [0.02, 0.024, 0.028], FRAME, segs=12,
               ex=2.6, per=5)
         beam(fr, (sx * 0.064, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.064, RA[0] + 0.03, RA[1] + 0.016),
              0.008, 0.03, FRAME, ex=3)
     fk = MB('Fork')
     fk.mi(FRAME)
-    for sx in (-1, 1):
-        sweep(fk, [(sx * 0.046, *ax(0.38)), (sx * 0.049, *ax(0.22)), (sx * 0.052, FA[0] - 0.03, FA[1] + 0.05),
-                   (sx * 0.053, FA[0], FA[1] - 0.004)],
-              [0.022, 0.018, 0.015, 0.012], [0.05, 0.04, 0.03, 0.02], FRAME, segs=14, ex=2.8, per=5)
-    sweep(fk, [(-0.054, *ax(0.385)), (0.054, *ax(0.385))], 0.04, 0.07, FRAME, segs=16, ex=3, per=1)
-    frame = finish_frame(fr, coll)
-    fork = finish_frame(fk, coll, faces=3500)
+    road_fork(fk, ax, FA, T_HT0, HT_W[0], HT_D[0], 0.049, FRAME, [0.024, 0.019, 0.015, 0.012],
+              [0.062, 0.046, 0.032, 0.021], ex=2.8)
+    frame = finish_frame(fr, coll, fillet=FILLET)
+    fork = finish_frame(fk, coll, faces=4500, fillet=FILLET_FORK)
     text_decal(frame, coll, 'FIETS!', BB, DT1, 0.53, 0.05, 0.022, DEC)
     # kleurverloop: achter/boven bijna zwart, voor/onder vol (zoals de foto)
     for o in (frame, fork):
@@ -895,11 +1007,8 @@ def build_giant(coll, mats):
     saddle(parts, sp[0] + 0.02, sp[1] + 0.045, mats['saddle'], mats['carbon'], W=0.145, nose=0.04)
     # geïntegreerd stuur: aero-spacer + stuurpen + vleugelvormige bovenkant
     front = MB('Front')
-    sweep(front, [(0, *ax(0.555)), (0, *ax(0.6))], 0.04, 0.07, mats['carbon'], segs=16, ex=3, per=1)
-    base = ax(0.585)
-    clamp = (base[0] + 0.11 * math.cos(math.radians(8)), base[1] + 0.11 * math.sin(math.radians(8)))
-    beam(front, (0, *base), (0, *clamp), 0.036, 0.034, mats['carbon'], ex=3)
-    hands = drop_bar(front, clamp[0], clamp[1], mats, aero=True)
+    front.mi(mats['carbon'])
+    hands = cockpit(front, coll, ax, T_HT1, HT_W[1], HT_D[1], 0.11, 8, mats)
     o, rmax = road_common(coll, mats, RA, FA, BB, ax, FRAME, (0.05, 0.055, {'spoke_w': (0.0014, 0.0036)}),
                           [11, 12, 13, 14, 15, 17, 19, 21, 24, 27, 30], [(52, 0.048), (36, 0.04)], 24,
                           (0.08, 0.07))
@@ -1049,12 +1158,16 @@ def build_cx(coll, mats):
     sl = seat_line(BB, 73.5)
     fr = MB('Frame')
     fr.mi(FRAME)
-    HT0, HT1 = ax(0.37), ax(0.55)
-    DT1 = ax(0.40)
-    sweep(fr, [(0, *HT0), (0, *HT1)], [0.054, 0.042], [0.06, 0.046], FRAME, segs=24, per=1)
-    # bovenbuis: breed en plat aan de onderkant
-    sweep(fr, [(0, *sl(0.50)), (0, *ax(0.52))], [0.034, 0.037], [0.036, 0.042], FRAME, segs=20, per=1)
-    sweep(fr, [(0, *BB), (0, *DT1)], [0.056, 0.05], [0.058, 0.052], FRAME, segs=24, per=1)
+    T_HT0, T_HT1 = 0.40, 0.55
+    HT_W, HT_D = (0.056, 0.044), (0.064, 0.05)  # (onder, boven)
+    DT1 = ax(0.432)
+    sweep(fr, [(0, *ax(T_HT0)), (0, *ax(0.47)), (0, *ax(T_HT1))], [HT_W[0], 0.046, HT_W[1]],
+          [HT_D[0], 0.052, HT_D[1]], FRAME, segs=24, ex=2.4, per=4)
+    # bovenbuis: breed en plat aan de onderkant (schouderen), breder naar het balhoofd
+    sweep(fr, [(0, *sl(0.50)), (0, *lerp2(sl(0.50), ax(0.52), 0.55)), (0, *ax(0.52))], [0.034, 0.038, 0.044],
+          [0.034, 0.034, 0.042], FRAME, segs=20, ex=2.6, per=4)
+    sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.06, 0.054, 0.05], [0.058, 0.054, 0.058],
+          FRAME, segs=24, ex=2.6, per=4)
     sweep(fr, [(0, *BB), (0, *sl(0.25)), (0, *sl(0.55))], [0.05, 0.034, 0.034], [0.05, 0.038, 0.036], FRAME,
           segs=20, per=4)
     sweep(fr, [(-0.046, *BB), (0.046, *BB)], 0.046, 0.046, FRAME, segs=24, per=1)
@@ -1064,28 +1177,25 @@ def build_cx(coll, mats):
                    (sx * 0.062, -0.40, 0.335), (sx * 0.066, RA[0] + 0.012, RA[1])],
               [0.02, 0.018, 0.014, 0.012], [0.03, 0.024, 0.018, 0.016], FRAME, segs=14, per=5)
         sweep(fr, [(sx * 0.066, RA[0] + 0.012, RA[1] + 0.014), (sx * 0.052, -0.36, 0.57),
-                   (sx * 0.02, *sl(0.50))], [0.012, 0.013, 0.016], [0.014, 0.016, 0.02], FRAME, segs=12, per=5)
+                   (sx * 0.02, sl(0.50)[0] - 0.012, sl(0.50)[1])], [0.012, 0.013, 0.016], [0.014, 0.016, 0.02], FRAME, segs=12, per=5)
         beam(fr, (sx * 0.066, RA[0] - 0.012, RA[1] - 0.004), (sx * 0.066, RA[0] + 0.03, RA[1] + 0.016),
              0.008, 0.03, FRAME, ex=3)
     fk = MB('Fork')
     fk.mi(FRAME)
-    for sx in (-1, 1):
-        sweep(fk, [(sx * 0.046, *ax(0.385)), (sx * 0.05, *ax(0.25)), (sx * 0.054, *ax(0.13)),
-                   (sx * 0.055, FA[0] - 0.034, FA[1] + 0.03), (sx * 0.055, FA[0], FA[1] - 0.004)],
-              [0.026, 0.022, 0.018, 0.014, 0.012], [0.036, 0.03, 0.024, 0.02, 0.018], FRAME, segs=14, per=5)
-    sweep(fk, [(-0.05, *ax(0.39)), (0.05, *ax(0.39))], 0.028, 0.044, FRAME, segs=16, ex=2.4, per=1)
+    # brede vork voor de 33 mm noppenband
+    road_fork(fk, ax, FA, T_HT0, HT_W[0], HT_D[0], 0.052, FRAME, [0.028, 0.022, 0.018, 0.014],
+              [0.044, 0.034, 0.026, 0.02])
 
-    frame = finish_frame(fr, coll)
-    finish_frame(fk, coll, faces=3500)
+    frame = finish_frame(fr, coll, fillet=FILLET)
+    finish_frame(fk, coll, faces=4500, fillet=FILLET_FORK)
 
     parts = MB('Parts')
-    seatpost(parts, sl, 0.47, 0.655, 0.0272, 0.0272, mats['carbon'])
-    sweep(parts, [(0, *sl(0.54)), (0, *sl(0.565))], 0.042, 0.044, mats['matte'], segs=16, per=1)
+    seatpost(parts, sl, 0.47, 0.655, 0.025, 0.03, mats['carbon'], ex=2.4)
     sp = sl(0.655)
     saddle(parts, sp[0] + 0.02, sp[1] + 0.045, mats['saddle'], mats['alu'])
     front = MB('Front')
-    clamp = stem(front, ax, 0.55, 0.595, 0.10, 8, mats['carbon'], mats['carbon'])
-    hands = drop_bar(front, clamp[0], clamp[1], mats, tape=M('Tape_cx', 0x1b1d22, 0.85))
+    front.mi(mats['carbon'])
+    hands = cockpit(front, coll, ax, T_HT1, HT_W[1], HT_D[1], 0.095, 8, mats, tape=M('Tape_cx', 0x1b1d22, 0.85))
     # 700c x 33 mm: noppenband met tan zijwand, 40T-blad, 11-42 cassette
     o = {'tire_h': 0.017, 'tire_w': 0.0165, 'knob': 0.006, 'rim_depth': 0.03, 'rim_w': 0.026, 'spokes': 28,
          'cross_f': 0.0, 'cross_r': 0.5, 'rotor_r': 0.08, 'rotor_rr': 0.07,
