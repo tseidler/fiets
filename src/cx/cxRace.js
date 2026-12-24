@@ -158,6 +158,7 @@ export class CxRace {
     }
     if (e.code === 'KeyQ') {
       const q = this.post.toggleQuality();
+      this.atmo.qualityChanged();
       this.toast(q === 'hoog' ? 'Beeld: HOOG' : 'Beeld: LAAG', 900);
       return;
     }
@@ -247,6 +248,9 @@ export class CxRace {
     const p = this.track.sample(pl.s, {});
     this.updateCamera(dt, p);
     this.atmo.centerSun(p.x + p.tx * 22, p.h, p.z + p.tz * 22);
+    // Licht van de dag schuift mee met de wedstrijd; gloed bij de kramen.
+    this.atmo.update(dt, pl.progress / ((LAPS + 1) * this.track.L));
+    this.atmo.glow.update(dt, this.time, pl.rig.position, (out) => this.world.glowEmitters(out));
     this.world.update(this.camera.position, this.time, dt);
     this.snowfall?.update(this.time, this.camera.position);
     this.post.tick(dt);

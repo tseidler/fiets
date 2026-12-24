@@ -3,6 +3,7 @@
 // de shader vers gras, droog gras en rots (steile hellingen), met een grote
 // ruistextuur die de herhaling van de tegels breekt.
 import * as THREE from 'three';
+import { cloudShadowHook } from './cloudShadow.js';
 
 const loader = new THREE.TextureLoader();
 const cache = new Map();
@@ -38,6 +39,7 @@ export function groundMaterial() {
     tMacro: { value: tex('blad_ruis_albedo.jpg', false) },
   };
   mat.onBeforeCompile = (sh) => {
+    cloudShadowHook(sh);
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGWP; varying vec3 vGWN;')
@@ -111,6 +113,7 @@ export function roadMaterial() {
   });
   const uni = { tMacro: { value: tex('blad_ruis_albedo.jpg', false) } };
   mat.onBeforeCompile = (sh) => {
+    cloudShadowHook(sh);
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vRoadUv;\nattribute float aRoadW;\nvarying float vRoadW;')

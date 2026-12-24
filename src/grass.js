@@ -4,6 +4,7 @@
 // worden alleen de matrices opnieuw berekend (hoogte uit terrain). Wind zit in
 // de vertex shader: de toppen zwiepen, de voet staat stil.
 import * as THREE from 'three';
+import { cloudShadowHook } from './cloudShadow.js';
 
 const ROW = 8; // m per rij
 const ROWS = 18; // ~145 m vooruit
@@ -67,6 +68,7 @@ export class GrassField {
     this.geo = clumpGeometry(rnd);
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 });
     this.mat.onBeforeCompile = (sh) => {
+      cloudShadowHook(sh);
       sh.uniforms.uTime = this.uniforms.uTime;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uTime;')

@@ -2265,6 +2265,31 @@ export class World {
     this.scene.add(this.clouds);
   }
 
+  // Wolkentint volgt het licht van de rit (environment.js); alleen bij een
+  // merkbare verandering lopen we de sprites langs.
+  setCloudTint(color) {
+    const hex = color.getHex();
+    if (hex === this._cloudHex) return;
+    this._cloudHex = hex;
+    for (const cl of this.clouds.children) {
+      for (const sp of cl.children) sp.material.color.copy(color).multiplyScalar(1.35);
+    }
+  }
+
+  // Brandende fakkels in beeld als lichtbron voor de gloeilichten
+  // (glowLights.js): wereldpositie net boven de tip.
+  glowEmitters(out) {
+    for (const fl of this.flares) {
+      let o = fl.node;
+      while (o.visible && o.parent) o = o.parent;
+      if (!o.isScene) continue; // verborgen of geparkeerd buiten de scène
+      out.push({
+        key: fl, pos: new THREE.Vector3(0.3, 1.45, 0).applyMatrix4(fl.node.matrixWorld),
+        color: 0xff3a1e, power: 9, flicker: true, seed: fl.seed,
+      });
+    }
+  }
+
   update(playerZ, dt, time) {
     // Achtergrond schuift mee met de speler, ook lateraal door de bochten;
     // wolken deinen mee met de helft van de terreinhoogte zodat ze op cols

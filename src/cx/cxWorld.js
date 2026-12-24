@@ -7,6 +7,7 @@
 // baanhoogtes (zonder de brugopritten), vlak gelegd onder de baan zelf. Zo
 // volgt de grond de GPS-hoogtes van de ronde en wordt de kuil vanzelf een kom.
 import * as THREE from 'three';
+import { cloudShadowHook } from '../cloudShadow.js';
 import { tex } from '../groundMaterial.js';
 import { decorTemplates, windUniforms, mergeStatic } from '../envModels.js';
 import { buildModelBike } from '../bikeModels.js';
@@ -108,6 +109,7 @@ function cxGroundMaterial(snow = false) {
     uSnow: { value: snow ? 1 : 0 },
   };
   mat.onBeforeCompile = (sh) => {
+    cloudShadowHook(sh);
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
@@ -354,6 +356,11 @@ export class CxWorld {
   }
 
   // Zet een object op de grond, met de voorkant (+z) naar (fx, fz).
+  // Lichtbronnen voor de gloeilichten: de kramen.
+  glowEmitters(out) {
+    if (this.glowSources) out.push(...this.glowSources);
+  }
+
   placeFacing(obj, x, z, fx, fz, sink = 0.05) {
     obj.position.set(x, this.groundAt(x, z) - sink, z);
     obj.rotation.y = Math.atan2(fx - x, fz - z);
@@ -1109,6 +1116,11 @@ export class CxWorld {
         t.toWorld(s, 0, cc);
         const tr = makeFoodTrailer(kinds[placed.length]);
         this.placeFacing(tr, w.x, w.z, cc.x, cc.z, 0.02);
+        // warme gloed van de lampjes onder de luifel (glowLights.js)
+        tr.updateMatrixWorld();
+        (this.glowSources ||= []).push({
+          key: tr, pos: tr.localToWorld(new THREE.Vector3(0.6, 2.6, 2.3)), color: 0xffc878, power: 9,
+        });
         placed.push({ x: w.x, z: w.z });
         this.blockers.push({ x: w.x, z: w.z, r: 4.6 });
         // rij wachtenden vóór het luik (tussen kraam en publiek)

@@ -80,6 +80,7 @@ export class TitleScene {
     this.camera.lookAt(this._look);
 
     this.env.followSun(t.curveAt(this.z), t.heightAt(this.z), this.z - 10);
+    this.env.update(dt, this.time, 0, this.riders[0].rig.position);
     this.env.world.update(this.z, dt, this.time);
     this.env.post.tick(dt);
   }

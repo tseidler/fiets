@@ -189,6 +189,7 @@ export class Race {
     if (e.code === 'KeyQ') {
       const q = this.post.toggleQuality();
       this.world.grass.setVisible(q === 'hoog');
+      this.env.atmo.qualityChanged();
       this.toast(q === 'hoog' ? 'Beeld: HOOG' : 'Beeld: LAAG', 900);
       return;
     }
@@ -624,6 +625,8 @@ export class Race {
 
     // Zon-frustum blijft gecentreerd op de speler, meedeinend met h(z) en x(z)
     this.env.followSun(curveHere, hHere, this.z);
+    // Licht van de dag schuift mee met de rit (oneindig parcours: over 6 km).
+    this.env.update(dt, this.time, this.z / (this.stage ? this.stage.length : 6000), this.rig.position);
 
     this.world.update(this.z, dt, this.time);
     this.post.tick(this.rawDt ?? dt);

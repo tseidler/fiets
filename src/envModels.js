@@ -6,6 +6,7 @@
 // materialen met de template en zijn daarom userData.shared (disposeObject
 // slaat ze over).
 import * as THREE from 'three';
+import { cloudShadowHook } from './cloudShadow.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -51,6 +52,7 @@ function addDetail(mat, cfg) {
   if (mat.map) cfg = { amp: cfg.amp * 0.3, bump: 0, grime: cfg.grime * 0.3 }; // vuil zit al in de vertexkleur
   mat.userData.detail = true;
   mat.onBeforeCompile = (sh) => {
+    cloudShadowHook(sh);
     sh.uniforms.uAmp = { value: cfg.amp };
     sh.uniforms.uBump = { value: cfg.bump };
     sh.uniforms.uGrime = { value: cfg.grime };

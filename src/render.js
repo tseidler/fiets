@@ -1,7 +1,8 @@
 // Realistische beeldopbouw voor de race: fysische lucht (Preetham-sky) die
 // tegelijk de omgevingsbelichting (IBL) en de mistkleur levert, plus een
 // post-processing-keten: HDR-render met MSAA → GTAO (ambient occlusion) →
-// bloom → tone mapping (OutputPass) → kleurcorrectie + vignet.
+// bloom → tone mapping (OutputPass) → kleurcorrectie + vignet. Staat de zon
+// in beeld, dan komen daar lichtbundels en een lensflits bij (SunShaftPass).
 // Kwaliteit (toets Q): 'hoog' = alles aan, 'laag' = zonder AO/bloom en met
 // lagere pixelratio, voor minder snelle computers.
 import * as THREE from 'three';
@@ -13,6 +14,10 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+
+// Debug: ?res=0.8 zet de dynamische resolutieschaal vast (frametijden meten).
+const FIXED_RES = Number(new URLSearchParams(location.search).get('res')) || 0;
 
 export const QUALITY_KEY = 'fiets.quality';
 export function getQuality() {
@@ -22,99 +27,184 @@ export function getQuality() {
   return q === 'laag' ? 'laag' : 'hoog';
 }
 
-// Lucht per ambiance: troebelheid (heiig ↔ helder), Rayleigh (blauw), Mie
-// (zon-halo), plus kleurcorrectie na tone mapping.
-const SKY = {
-  middag: { turbidity: 3.2, rayleigh: 1.2, mie: 0.004, mieG: 0.82, gain: 1.0, sat: 1.06, contrast: 1.06, tint: [1.0, 1.0, 1.0] },
-  ochtend: { turbidity: 6.5, rayleigh: 1.6, mie: 0.006, mieG: 0.86, gain: 1.0, sat: 1.0, contrast: 1.04, tint: [1.03, 1.0, 0.95] },
-  avond: { turbidity: 7.5, rayleigh: 2.4, mie: 0.008, mieG: 0.9, gain: 1.0, sat: 1.08, contrast: 1.06, tint: [1.06, 0.99, 0.9] },
-  grijs: { turbidity: 18, rayleigh: 0.6, mie: 0.02, mieG: 0.7, gain: 0.9, sat: 0.85, contrast: 1.0, tint: [0.98, 1.0, 1.02] },
-  // Veldrit in de sneeuw (cx/): lage winterzon door een dunne nevel, koel.
-  winter: { turbidity: 9, rayleigh: 1.1, mie: 0.011, mieG: 0.84, gain: 0.95, sat: 0.92, contrast: 1.04, tint: [0.97, 1.0, 1.05] },
-};
-
-// Bouwt de lucht in de scène en geeft {sky, sunDir, envTex, horizon, grade}.
-// De lucht is een gigantische kubus rond de camera (update() zet hem op de
-// camerapositie); envTex is een PMREM van dezelfde lucht zonder zonneschijf.
+// De lucht: een gigantische kubus rond de camera (Atmosphere zet hem op de
+// camerapositie) plus de omgevingsbelichting (PMREM van dezelfde lucht zonder
+// zonneschijf). De stand (zon, troebelheid, ...) komt uit dayCycle.js en kan
+// tijdens de rit verschuiven: apply() zet de hemel, bake() ververst de
+// omgevingsbelichting in dezelfde textuur (dus zonder nieuwe shaders).
 // Sky.js is gekalibreerd voor exposure ~0.5; wij renderen de rest van de
 // scène op exposure 1, dus de hemel krijgt een eigen helderheidsfactor.
 const SKY_GAIN = 0.42;
-function makeSky(gain) {
+// alpha: de hemel in beeld schrijft alpha 0 en al het andere alpha 1; dat is
+// het masker waarmee SunShaftPass de vrije lucht van het decor onderscheidt.
+function makeSky(alpha) {
   const sky = new Sky();
-  sky.material.uniforms.skyGain = { value: gain };
+  sky.material.uniforms.skyGain = { value: SKY_GAIN };
   sky.material.fragmentShader = sky.material.fragmentShader
     .replace('void main() {', 'uniform float skyGain;\nvoid main() {')
-    .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * skyGain, 1.0 );');
+    .replace('gl_FragColor = vec4( retColor, 1.0 );', `gl_FragColor = vec4( retColor * skyGain, ${alpha} );`);
   return sky;
 }
 
-export function buildSky(renderer, scene, amb) {
-  const cfg = SKY[amb.id] || SKY.middag;
-  const sky = makeSky(SKY_GAIN * cfg.gain);
-  sky.scale.setScalar(20000);
-  sky.frustumCulled = false;
-  const u = sky.material.uniforms;
-  u.turbidity.value = cfg.turbidity;
-  u.rayleigh.value = cfg.rayleigh;
-  u.mieCoefficient.value = cfg.mie;
-  u.mieDirectionalG.value = cfg.mieG;
-  const sunDir = new THREE.Vector3(...amb.sunPos).normalize();
-  u.sunPosition.value.copy(sunDir).multiplyScalar(1000);
-  scene.add(sky);
+const ENV_SIZE = 256;
 
-  // Omgevingslicht uit dezelfde lucht. Eigen scène zodat de PMREM alleen de
-  // hemel ziet; de zonneschijf zelf zou als harde vlek in de reflecties staan
-  // en wordt daarom (alleen hier) gedempt via een lagere Mie-coëfficiënt.
-  const envScene = new THREE.Scene();
-  const envSky = makeSky(SKY_GAIN * cfg.gain);
-  envSky.scale.setScalar(1000);
-  for (const k of ['turbidity', 'rayleigh', 'mieDirectionalG', 'sunPosition']) {
-    envSky.material.uniforms[k].value = u[k].value;
+export class SkyFx {
+  constructor(renderer, scene) {
+    this.renderer = renderer;
+    this.sky = makeSky('0.0');
+    this.sky.scale.setScalar(20000);
+    this.sky.frustumCulled = false;
+    scene.add(this.sky);
+    this.sunDir = new THREE.Vector3(0, 1, 0);
+    // Eigen scène zodat de PMREM alleen de hemel ziet; de zonneschijf zelf zou
+    // als harde vlek in de reflecties staan en wordt daarom (alleen hier)
+    // gedempt via een lagere Mie-coëfficiënt.
+    this.envScene = new THREE.Scene();
+    this.envSky = makeSky('1.0');
+    this.envSky.scale.setScalar(1000);
+    this.envScene.add(this.envSky);
+    this.cubeRT = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType });
+    this.cubeCam = new THREE.CubeCamera(1, 5000, this.cubeRT);
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.envRT = null;
   }
-  envSky.material.uniforms.mieCoefficient.value = cfg.mie * 0.25;
-  envScene.add(envSky);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(envScene, 0.02).texture;
-  pmrem.dispose();
-  envSky.geometry.dispose();
-  envSky.material.dispose();
 
-  const horizon = sampleHorizon(renderer, sky, sunDir);
-  return { sky, sunDir, envTex, horizon, grade: cfg };
+  get envTex() { return this.envRT.texture; }
+
+  // Zet de hemel op een stand uit dayState().
+  apply(st) {
+    this.sunDir.set(...st.sunPos).normalize();
+    for (const sky of [this.sky, this.envSky]) {
+      const u = sky.material.uniforms;
+      u.turbidity.value = st.turbidity;
+      u.rayleigh.value = st.rayleigh;
+      u.mieCoefficient.value = sky === this.sky ? st.mie : st.mie * 0.25;
+      u.mieDirectionalG.value = st.mieG;
+      u.skyGain.value = SKY_GAIN * st.gain;
+      u.sunPosition.value.copy(this.sunDir).multiplyScalar(1000);
+    }
+  }
+
+  // Omgevingslicht uit de huidige hemel. De eerste keer maakt de PMREM zijn
+  // textuur aan; daarna wordt dezelfde textuur overschreven.
+  bake() {
+    this.cubeCam.update(this.renderer, this.envScene);
+    this.envRT = this.pmrem.fromCubemap(this.cubeRT.texture, this.envRT);
+  }
+
+  // Mistkleur = de lucht vlak boven de horizon, loodrecht op de zon (lineaire
+  // HDR-waarde uit een float-rendertarget). Mist wordt in de HDR-buffer
+  // gemengd en daarna samen met de lucht getonemapt, dus dit sluit naadloos
+  // aan. Leest pixels terug (traag): alleen bij het opbouwen gebruiken.
+  horizon(st) {
+    this.apply(st);
+    const renderer = this.renderer;
+    const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.FloatType });
+    const cam = new THREE.PerspectiveCamera(30, 1, 1, 30000);
+    const az = Math.atan2(this.sunDir.x, this.sunDir.z) + Math.PI / 2;
+    cam.lookAt(Math.sin(az), 0.03, Math.cos(az));
+    const prevRT = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt);
+    renderer.render(this.envScene, cam);
+    const px = new Float32Array(16 * 16 * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, 16, 16, px);
+    renderer.setRenderTarget(prevRT);
+    rt.dispose();
+    const c = new THREE.Color();
+    let n = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      if (!Number.isFinite(px[i])) continue;
+      c.r += px[i]; c.g += px[i + 1]; c.b += px[i + 2];
+      n++;
+    }
+    if (n) c.multiplyScalar(1 / n);
+    return c;
+  }
+
+  dispose() {
+    this.envRT?.dispose();
+    this.cubeRT.dispose();
+    this.pmrem.dispose();
+    this.envSky.geometry.dispose();
+    this.envSky.material.dispose();
+  }
 }
 
-// Mistkleur = de lucht vlak boven de horizon, loodrecht op de zon (lineaire
-// HDR-waarde uit een float-rendertarget). Mist wordt in de HDR-buffer gemengd
-// en daarna samen met de lucht getonemapt, dus dit sluit naadloos aan.
-function sampleHorizon(renderer, sky, sunDir) {
-  const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.FloatType });
-  const cam = new THREE.PerspectiveCamera(30, 1, 1, 30000);
-  const s = new THREE.Scene();
-  const parent = sky.parent;
-  s.add(sky);
-  const az = Math.atan2(sunDir.x, sunDir.z) + Math.PI / 2;
-  cam.lookAt(Math.sin(az), 0.03, Math.cos(az));
-  const prevRT = renderer.getRenderTarget();
-  renderer.setRenderTarget(rt);
-  renderer.render(s, cam);
-  const px = new Float32Array(16 * 16 * 4);
-  renderer.readRenderTargetPixels(rt, 0, 0, 16, 16, px);
-  renderer.setRenderTarget(prevRT);
-  rt.dispose();
-  parent.add(sky);
-  const c = new THREE.Color();
-  let n = 0;
-  for (let i = 0; i < px.length; i += 4) {
-    if (!Number.isFinite(px[i])) continue;
-    c.r += px[i]; c.g += px[i + 1]; c.b += px[i + 2];
-    n++;
+// Lichtbundels: het vrije stuk hemel rond de zon (alpha-masker, zie makeSky)
+// wordt op kwartresolutie radiaal naar de zon toe uitgesmeerd. Alles wat voor
+// de zon staat (bomen, bergen, wolken) snijdt er donkere banen uit. De
+// kleurcorrectie-pass telt het resultaat op; deze pass schrijft het beeld
+// zelf niet. Staat de zon buiten beeld, dan staat de pass uit (geen kosten).
+const ShaftShader = {
+  name: 'SunShaftShader',
+  uniforms: { tDiffuse: { value: null }, sunUv: { value: new THREE.Vector2(0.5, 0.5) }, aspect: { value: 1 } },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse;
+    uniform vec2 sunUv;
+    uniform float aspect;
+    varying vec2 vUv;
+    const int N = 20;
+    vec3 src(vec2 uv) {
+      vec4 c = texture2D(tDiffuse, uv);
+      vec2 d = (uv - sunUv) * vec2(aspect, 1.0);
+      vec2 in01 = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+      return min(c.rgb, vec3(4.0)) * (1.0 - c.a) * exp(-dot(d, d) * 5.0) * in01.x * in01.y;
+    }
+    void main() {
+      vec2 delta = (sunUv - vUv) * (0.9 / float(N));
+      // startpunt per pixel verschoven: geen zichtbare stappen
+      float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      vec2 uv = vUv + delta * j;
+      vec3 acc = vec3(0.0);
+      float w = 1.0;
+      for (int i = 0; i < N; i++) {
+        acc += src(uv) * w;
+        w *= 0.94;
+        uv += delta;
+      }
+      gl_FragColor = vec4(acc / float(N), 1.0);
+    }`,
+};
+
+class SunShaftPass extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.material = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(ShaftShader.uniforms),
+      vertexShader: ShaftShader.vertexShader,
+      fragmentShader: ShaftShader.fragmentShader,
+      depthTest: false, depthWrite: false,
+    });
+    this.quad = new FullScreenQuad(this.material);
   }
-  if (n) c.multiplyScalar(1 / n);
-  return c;
+
+  setSize(w, h) {
+    this.rt.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
+    this.material.uniforms.aspect.value = w / h;
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    this.material.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(this.rt);
+    this.quad.render(renderer);
+  }
+
+  dispose() {
+    this.rt.dispose();
+    this.material.dispose();
+    this.quad.dispose();
+  }
 }
 
 // Kleurcorrectie na de tone mapping (in beeldruimte): verzadiging, contrast,
-// een lichte kleurtint per ambiance en een zacht vignet.
+// een lichte kleurtint per ambiance en een zacht vignet. Met sunFx > 0 komen
+// de lichtbundels (tShafts) en een lensflits erbij; hoe zichtbaar de zon zelf
+// is (vSunVis) wordt één keer per hoekpunt uit tShafts gelezen.
 const GradeShader = {
   name: 'GradeShader',
   uniforms: {
@@ -123,29 +213,66 @@ const GradeShader = {
     contrast: { value: 1.0 },
     tint: { value: new THREE.Vector3(1, 1, 1) },
     vignette: { value: 0.22 },
+    tShafts: { value: null },
+    sunUv: { value: new THREE.Vector2(0.5, 0.5) },
+    sunCol: { value: new THREE.Vector3(1, 1, 1) },
+    sunFx: { value: 0 },
+    aspect: { value: 1 },
   },
   vertexShader: /* glsl */`
+    uniform sampler2D tShafts;
+    uniform vec2 sunUv;
+    uniform float sunFx;
     varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    varying float vSunVis;
+    void main() {
+      vUv = uv;
+      vSunVis = 0.0;
+      if (sunFx > 0.0) {
+        vec3 s = texture2D(tShafts, sunUv).rgb;
+        for (int i = 0; i < 4; i++) {
+          float a = 1.5708 * float(i);
+          s += texture2D(tShafts, sunUv + vec2(cos(a), sin(a)) * 0.012).rgb;
+        }
+        vSunVis = smoothstep(0.25, 1.3, dot(s, vec3(0.2)));
+      }
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse;
-    uniform float sat, contrast, vignette;
-    uniform vec3 tint;
+    uniform sampler2D tDiffuse, tShafts;
+    uniform float sat, contrast, vignette, sunFx, aspect;
+    uniform vec3 tint, sunCol;
+    uniform vec2 sunUv;
     varying vec2 vUv;
+    varying float vSunVis;
+    float ghost(vec2 p, vec2 c, float r) { return smoothstep(r, r * 0.55, length(p - c)); }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
       vec3 col = c.rgb * tint;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, sat);
-      col = (col - 0.5) * contrast + 0.5;
+      col = clamp((col - 0.5) * contrast + 0.5, 0.0, 1.0);
       vec2 d = vUv - 0.5;
+      if (sunFx > 0.0) {
+        // lichtbundels: als 'screen' over het beeld, zodat wit wit blijft
+        vec3 sh = 1.0 - exp(-texture2D(tShafts, vUv).rgb * 0.55 * sunFx);
+        col = 1.0 - (1.0 - col) * (1.0 - sh);
+        // lensflits: gloed om de zon en een rij ringetjes door het beeldmidden
+        vec2 p = d * vec2(aspect, 1.0);
+        vec2 s = (sunUv - 0.5) * vec2(aspect, 1.0);
+        float halo = exp(-dot(p - s, p - s) * 9.0) * 0.22;
+        float g = ghost(p, -s * 0.35, 0.05) * 0.5 + ghost(p, -s * 0.62, 0.11) * 0.22
+          + ghost(p, -s * 1.05, 0.035) * 0.6 + ghost(p, s * 0.45, 0.025) * 0.5;
+        vec3 fl = sunCol * (halo + g * 0.11 * vec3(1.0, 0.85, 0.7)) * vSunVis * sunFx;
+        col = 1.0 - (1.0 - col) * (1.0 - clamp(fl, 0.0, 1.0));
+      }
       col *= 1.0 - vignette * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
+      gl_FragColor = vec4(col, 1.0);
     }`,
 };
 
 export class PostFX {
-  constructor(renderer, scene, camera, grade) {
+  constructor(renderer, scene, camera) {
     this.renderer = renderer;
     this.quality = getQuality();
     // Telefoon: direct naar het scherm, zonder HDR-tussenbuffer (16 bit,
@@ -165,6 +292,9 @@ export class PostFX {
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, rt);
     this.composer.addPass(new RenderPass(scene, camera));
+    this.shafts = new SunShaftPass();
+    this.shafts.enabled = false;
+    this.composer.addPass(this.shafts);
     this.gtao = new GTAOPass(scene, camera, size.x, size.y);
     this.gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 16 });
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
@@ -187,14 +317,48 @@ export class PostFX {
     };
     this.composer.addPass(this.gtao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.22, 0.6, 0.92);
+    // De hemel heeft alpha 0 (masker voor de lichtbundels); de bloom zou de
+    // zon daardoor overslaan. De helderheidsdrempel negeert alpha daarom.
+    const hp = this.bloom.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader.replace('mix( outputColor, texel, alpha )', 'mix( outputColor, vec4( texel.rgb, 1.0 ), alpha )');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
-    this.grade.uniforms.sat.value = grade.sat;
-    this.grade.uniforms.contrast.value = grade.contrast;
-    this.grade.uniforms.tint.value.set(...grade.tint);
+    this.grade.uniforms.tShafts.value = this.shafts.rt.texture;
     this.composer.addPass(this.grade);
     this.applyQuality();
+  }
+
+  // Kleurcorrectie uit een stand van dayState().
+  setGrade(st) {
+    if (this.direct) return;
+    const u = this.grade.uniforms;
+    u.sat.value = st.sat;
+    u.contrast.value = st.contrast;
+    u.tint.value.set(...st.tint);
+    u.sunCol.value.set(...st.sun);
+  }
+
+  // Zon in beeld? Dan lichtbundels + lensflits (alleen op 'hoog'); anders
+  // staat de extra pass uit. sunDir is genormaliseerd.
+  setSun(camera, sunDir) {
+    if (this.direct) return;
+    let amt = 0;
+    if (this.quality === 'hoog') {
+      const v = this._sun || (this._sun = new THREE.Vector3());
+      camera.updateMatrixWorld();
+      v.copy(sunDir).transformDirection(camera.matrixWorldInverse);
+      if (v.z < -0.05) {
+        v.copy(sunDir).multiplyScalar(1000).add(camera.position).project(camera);
+        // uitfaden zodra de zon het beeld verlaat
+        const edge = Math.max(Math.abs(v.x), Math.abs(v.y));
+        amt = 1 - Math.min(1, Math.max(0, (edge - 1.0) / 0.45));
+        const uv = this.shafts.material.uniforms.sunUv.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5);
+        this.grade.uniforms.sunUv.value.copy(uv);
+      }
+    }
+    this.shafts.enabled = amt > 0;
+    this.grade.uniforms.sunFx.value = amt;
   }
 
   applyQuality() {
@@ -202,7 +366,7 @@ export class PostFX {
     const high = this.quality === 'hoog';
     this.gtao.enabled = high;
     this.bloom.enabled = high;
-    this.scale = 1; // dynamische resolutieschaal (zie tick)
+    this.scale = FIXED_RES || 1; // dynamische resolutieschaal (zie tick)
     this.resize();
   }
 
@@ -231,11 +395,13 @@ export class PostFX {
     this.composer.setSize(size.x, size.y);
     // AO op halve resolutie: nauwelijks zichtbaar, scheelt het meeste.
     this.gtao.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
+    this.grade.uniforms.aspect.value = size.x / size.y;
   }
 
   // Dynamische resolutie: gemiddelde frametijd per seconde; boven ~19 ms
   // (onder ~52 fps) 12% minder pixels, ruim onder 10 ms weer omhoog.
   tick(dt) {
+    if (FIXED_RES) return;
     this._acc = (this._acc || 0) + dt;
     this._n = (this._n || 0) + 1;
     if (this._acc < 1) return;
@@ -258,6 +424,7 @@ export class PostFX {
       this.composer.dispose();
       this.gtao.dispose();
       this.bloom.dispose();
+      this.shafts.dispose();
     }
     // Pixelratio terug voor de showroom.
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

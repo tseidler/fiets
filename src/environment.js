@@ -3,7 +3,10 @@
 // achtergrond van het titelscherm (titleScene.js).
 import * as THREE from 'three';
 import { World, AMBIANCES } from './world.js';
-import { buildSky, PostFX } from './render.js';
+import { SkyFx, PostFX } from './render.js';
+import { dayState } from './dayCycle.js';
+import { setCloudShadow, tickCloudShadow, sunlightAt } from './cloudShadow.js';
+import { GlowLights } from './glowLights.js';
 import { farHaze } from './envModels.js';
 import { disposeObject } from './models.js';
 import { IS_MOBILE } from './touch.js';
@@ -25,19 +28,30 @@ export function pickAmbiance(rng) {
   return AMBIANCES.find((a) => a.id === id) || pickWeighted(AMBIANCES, rng);
 }
 
+// Debug: ?tod=0.8 zet het licht vast op die voortgang van de rit (0..1).
+const TOD = new URLSearchParams(location.search).has('tod') ? Number(new URLSearchParams(location.search).get('tod')) : null;
+
 // Lucht, zon met schaduw, nevel en nabewerking: alles behalve het parcours.
 // Gedeeld door Environment (de weg) en de veldrit (cx/cxWorld.js).
+// Het licht staat niet stil: update() schuift de stand mee met de voortgang
+// van de rit (dayCycle.js), laat wolkenschaduwen drijven en past de
+// belichting aan zoals een oog dat doet.
 export class Atmosphere {
   constructor(renderer, scene, camera, ambiance) {
     this.scene = scene;
-    const amb = ambiance;
+    this.renderer = renderer;
+    this.camera = camera;
+    this.amb = ambiance;
     // Fysische lucht: levert de achtergrond, de omgevingsbelichting (IBL) en
-    // de mistkleur. Het hemisfeerlicht is nu alleen nog een zachte bijvulling.
-    this.skyFx = buildSky(renderer, scene, amb);
-    scene.environment = this.skyFx.envTex;
-    scene.environmentIntensity = 0.75;
-    scene.add(new THREE.HemisphereLight(amb.hemiSky, amb.hemiGnd, amb.hemiI * 0.35));
-    this.sun = new THREE.DirectionalLight(amb.sun, amb.sunI * 1.15);
+    // de mistkleur. Het hemisfeerlicht is alleen nog een zachte bijvulling.
+    this.skyFx = new SkyFx(renderer, scene);
+    const st0 = dayState(ambiance, 0), st1 = dayState(ambiance, 1);
+    // Mistkleur aan begin en eind van de rit; daartussen gemengd.
+    this.horizon0 = this.skyFx.horizon(st0);
+    this.horizon1 = this.skyFx.horizon(st1);
+    this.hemi = new THREE.HemisphereLight();
+    scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight();
     this.sun.castShadow = true;
     const sm = IS_MOBILE ? 1024 : 4096; // telefoon: kleinere schaduwkaart
     this.sun.shadow.mapSize.set(sm, sm);
@@ -46,7 +60,7 @@ export class Atmosphere {
     // Groot schaduwfrustum, naar voren geschoven (achter de camera hoeft
     // niets): scherpe schaduwen tot ~90 m vooruit. Lage zon = langere
     // schaduwen, dus nog iets ruimer.
-    const half = amb.sunPos[1] < 30 ? 80 : 68;
+    const half = Math.min(st0.sunPos[1], st1.sunPos[1]) < 30 ? 80 : 68;
     const sc = this.sun.shadow.camera;
     sc.left = -half;
     sc.right = half;
@@ -55,15 +69,67 @@ export class Atmosphere {
     sc.near = 1;
     sc.far = 400;
     scene.add(this.sun, this.sun.target);
-    // Zon ver weg in de richting van de lucht-zon: schaduwen kloppen met de
-    // zonneschijf aan de hemel.
-    this.sunOff = this.skyFx.sunDir.clone().multiplyScalar(160).toArray();
+    this.sunOff = [0, 160, 0];
     // Lucht i.p.v. effen achtergrond; atmosferische nevel in de horizonkleur
     // (lineair, HDR — wordt samen met de lucht getonemapt).
     scene.background = null;
-    scene.fog = new THREE.FogExp2(this.skyFx.horizon, amb.haze);
-    farHaze.value = amb.haze * 0.09; // verre bergen: dunnere luchtperspectief-nevel
-    this.post = new PostFX(renderer, scene, camera, this.skyFx.grade);
+    scene.fog = new THREE.FogExp2(0xffffff, st0.haze);
+    scene.environmentIntensity = 0.75;
+    this.post = new PostFX(renderer, scene, camera);
+    this.glow = new GlowLights(scene, this.post.quality === 'hoog');
+    this.cloudTint = new THREE.Color(); // voor de wolken-sprites (world.js)
+    this.exposure = 1;
+    this.p = -1;
+    this.bakedP = -1;
+    this.setProgress(0);
+    scene.environment = this.skyFx.envTex;
+  }
+
+  // Stand van het licht op voortgang p (0 = start, 1 = finish). Goedkoop
+  // (alleen uniforms); de omgevingsbelichting wordt pas opnieuw gebakken na
+  // een merkbare verschuiving.
+  setProgress(p) {
+    p = Math.min(1, Math.max(0, p));
+    if (Math.abs(p - this.p) < 0.002) return;
+    this.p = p;
+    const st = this.state = dayState(this.amb, p);
+    this.skyFx.apply(st);
+    this.hemi.color.setRGB(...st.hemiSky, THREE.SRGBColorSpace);
+    this.hemi.groundColor.setRGB(...st.hemiGnd, THREE.SRGBColorSpace);
+    this.hemi.intensity = st.hemiI * 0.35;
+    this.sun.color.setRGB(...st.sun, THREE.SRGBColorSpace);
+    this.sun.intensity = st.sunI * 1.15;
+    // Zon ver weg in de richting van de lucht-zon: schaduwen kloppen met de
+    // zonneschijf aan de hemel.
+    this.skyFx.sunDir.toArray(this.sunOff);
+    for (let i = 0; i < 3; i++) this.sunOff[i] *= 160;
+    this.scene.fog.color.copy(this.horizon0).lerp(this.horizon1, p);
+    this.scene.fog.density = st.haze;
+    farHaze.value = st.haze * 0.09; // verre bergen: dunnere luchtperspectief-nevel
+    this.post.setGrade(st);
+    // gloeilichten hooguit ~70% van het zonlicht: niemand raakt overbelicht
+    setCloudShadow(st.cloudShade, this.skyFx.sunDir, st.sunI * 0.8);
+    this.cloudTint.setRGB(...st.cloudTint, THREE.SRGBColorSpace);
+    if (Math.abs(p - this.bakedP) >= (IS_MOBILE ? 0.25 : 0.08)) {
+      this.bakedP = p;
+      this.skyFx.bake();
+    }
+  }
+
+  // Elke frame: voortgang van de rit, drijvende wolkenschaduw en de
+  // belichting. Het 'oog' went aan wat de camera ziet: in de wolkenschaduw
+  // gaat de belichting iets omhoog, recht tegen de zon in omlaag.
+  update(dt, p) {
+    this.setProgress(TOD ?? p);
+    tickCloudShadow(dt);
+    const cam = this.camera, e = cam.matrixWorld.elements;
+    const sunny = sunlightAt(cam.position.x, cam.position.y, cam.position.z);
+    const d = this.skyFx.sunDir;
+    const facing = -(e[8] * d.x + e[9] * d.y + e[10] * d.z); // camera kijkt langs -z
+    const glare = Math.min(1, Math.max(0, (facing - 0.72) / 0.26));
+    const target = (1.07 - 0.09 * sunny) * (1 - 0.1 * glare);
+    this.exposure += (target - this.exposure) * (1 - Math.exp(-dt / 1.3));
+    this.renderer.toneMappingExposure = this.exposure;
   }
 
   // Zon-frustum gecentreerd rond (x, h, z): het punt waar de schaduwen scherp
@@ -73,16 +139,24 @@ export class Atmosphere {
     this.sun.position.set(x + this.sunOff[0], h + this.sunOff[1], z + this.sunOff[2]);
   }
 
+  // Kwaliteitstoets: de gloeilichten doen alleen op 'hoog' mee.
+  qualityChanged() {
+    this.glow.setEnabled(this.post.quality === 'hoog');
+  }
+
   render(camera) {
     // Lucht-kubus rond de camera: de hemel staat altijd "oneindig" ver weg.
     this.skyFx.sky.position.copy(camera.position);
+    this.post.setSun(camera, this.skyFx.sunDir);
     this.post.render();
   }
 
   dispose() {
     this.sun.dispose(); // ruimt de shadow-rendertarget deterministisch op
     this.post.dispose();
-    this.skyFx.envTex.dispose();
+    this.skyFx.dispose();
+    setCloudShadow(0); // de showroom heeft geen wolken
+    this.renderer.toneMappingExposure = 1;
     disposeObject(this.scene);
   }
 }
@@ -101,6 +175,13 @@ export class Environment {
   // Zon-frustum gecentreerd op (x, h) en iets vóór z, meedeinend met de weg.
   followSun(x, h, z) {
     this.atmo.centerSun(x, h, z + 22);
+  }
+
+  // Licht van de rit op voortgang p (0..1) + gloeilichten bij de fakkels.
+  update(dt, time, p, focus) {
+    this.atmo.update(dt, p);
+    this.world.setCloudTint(this.atmo.cloudTint);
+    this.atmo.glow.update(dt, time, focus, (out) => this.world.glowEmitters(out));
   }
 
   render(camera) {
