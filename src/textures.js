@@ -74,6 +74,16 @@ export const KIT = {
   lime: { design: 'sash', accent: '#14161c', accent2: '#ffffff' },
   marine: { design: 'band', accent: '#e8443a', accent2: '#ffffff', print: '#ffffff' },
 };
+// Herkenningskleur van een ploegtenue (stip in het klassement): de truikleur,
+// of bij een donkere trui de steunkleur.
+const KIT_DOT = { zwart: '#dfe3ec', marine: '#5b8be0', rood: '#e03a3a', blauw: '#2f6ae0', paars: '#a35ce6' };
+// Kleurfamilie van een tenue: twee ploegen in dezelfde familie zijn in het
+// peloton (en als stip) slecht uit elkaar te houden.
+export const KIT_FAMILY = { rood: 'rood', roze: 'rood', oranje: 'oranje', blauw: 'blauw', marine: 'blauw', lime: 'groen', turkoois: 'cyaan', paars: 'paars', zwart: 'zwart' };
+export function kitColor(kind) {
+  return KIT_DOT[kind] ?? JERSEY_BASE[kind] ?? '#888888';
+}
+
 // Kleur van de broekzoom per trui (wit staat vaal op een zwarte broek).
 const HEM = { polka: '#e02020' };
 

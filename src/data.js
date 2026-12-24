@@ -50,15 +50,17 @@ export const CHARACTERS = [
 ];
 
 // Ploegen: vier ploegen van drie. De drie speelbare renners zijn kopman van
-// hun ploeg (in hun klassementstrui); hun knechten dragen het ploegtenue. De
-// vierde ploeg rijdt voor sprintster Yara. Knechten rijden voor hun kopman
-// (botBrain.js): wachten als hij achterop raakt, de vlucht terughalen, de
-// sprint aantrekken.
+// hun ploeg (in hun klassementstrui); de vierde ploeg rijdt voor sprintster
+// Yara. Knechten rijden voor hun kopman (botBrain.js): wachten als hij
+// achterop raakt, de vlucht terughalen, de sprint aantrekken. Elke renner
+// heeft een eigen tenue (veldrit, titelscherm); in een wegrit draagt de hele
+// ploeg het tenue van één van haar renners, per koers geloot (peloton.js),
+// zodat alle ontwerpen aan bod komen.
 export const TEAMS = {
-  blauw: { name: 'Bleu', color: '#2f6ae0', leader: 'jef' },
-  rood: { name: 'Rouge', color: '#e03a3a', leader: 'pien' },
-  oranje: { name: 'Orange', color: '#f77f00', leader: 'bram' },
-  zwart: { name: 'Noir', color: '#ff3d7f', leader: 'yara' },
+  blauw: { leader: 'jef' },
+  rood: { leader: 'pien' },
+  oranje: { leader: 'bram' },
+  zwart: { leader: 'yara' },
 };
 
 // Computer-renners in het peloton (naast de twee renners die je niet koos).
@@ -69,12 +71,12 @@ export const BOTS = [
   { id: 'lotte', name: 'Lotte', jersey: 'rood', team: 'rood', number: 21, style: 'klimmer', mass: 56, ftp: 255, sprint: 680, stamina: 15, cda: 0.25, jump: 1.1, skin: 0xf1c27d, helmet: 0xd62828 },
   { id: 'mo', name: 'Mo', jersey: 'blauw', team: 'blauw', number: 34, style: 'rouleur', mass: 75, ftp: 310, sprint: 840, stamina: 20, cda: 0.3, jump: 1.0, skin: 0x8d5524, helmet: 0xffffff },
   { id: 'sven', name: 'Sven', jersey: 'oranje', team: 'oranje', number: 47, style: 'sprinter', mass: 82, ftp: 320, sprint: 980, stamina: 21, cda: 0.32, jump: 0.95, skin: 0xe0ac69, helmet: 0xf77f00 },
-  { id: 'fleur', name: 'Fleur', jersey: 'zwart', team: 'zwart', number: 62, style: 'klimmer', mass: 62, ftp: 275, sprint: 760, stamina: 17, cda: 0.27, jump: 1.08, skin: 0xc68642, helmet: 0x23252c },
+  { id: 'fleur', name: 'Fleur', jersey: 'turkoois', team: 'zwart', number: 62, style: 'klimmer', mass: 62, ftp: 275, sprint: 760, stamina: 17, cda: 0.27, jump: 1.08, skin: 0xc68642, helmet: 0x14b8c4 },
   { id: 'kees', name: 'Kees', jersey: 'zwart', team: 'zwart', number: 75, style: 'rouleur', mass: 78, ftp: 325, sprint: 820, stamina: 22, cda: 0.31, jump: 0.95, skin: 0xffdbac, helmet: 0x23252c },
-  { id: 'noor', name: 'Noor', jersey: 'rood', team: 'rood', number: 83, style: 'klimmer', mass: 58, ftp: 262, sprint: 700, stamina: 16, cda: 0.26, jump: 1.1, skin: 0xe0ac69, helmet: 0xd62828 },
-  { id: 'daan', name: 'Daan', jersey: 'oranje', team: 'oranje', number: 96, style: 'allround', mass: 71, ftp: 298, sprint: 860, stamina: 19, cda: 0.3, jump: 1.0, skin: 0xffdbac, helmet: 0xf77f00 },
-  { id: 'yara', name: 'Yara', jersey: 'zwart', team: 'zwart', number: 108, style: 'sprinter', mass: 68, ftp: 285, sprint: 930, stamina: 19, cda: 0.29, jump: 1.0, skin: 0x8d5524, helmet: 0x23252c },
-  { id: 'tibo', name: 'Tibo', jersey: 'blauw', team: 'blauw', number: 119, style: 'rouleur', mass: 76, ftp: 315, sprint: 830, stamina: 21, cda: 0.3, jump: 0.97, skin: 0xc68642, helmet: 0xffffff },
+  { id: 'noor', name: 'Noor', jersey: 'paars', team: 'rood', number: 83, style: 'klimmer', mass: 58, ftp: 262, sprint: 700, stamina: 16, cda: 0.26, jump: 1.1, skin: 0xe0ac69, helmet: 0x7b2cbf },
+  { id: 'daan', name: 'Daan', jersey: 'roze', team: 'oranje', number: 96, style: 'allround', mass: 71, ftp: 298, sprint: 860, stamina: 19, cda: 0.3, jump: 1.0, skin: 0xffdbac, helmet: 0xe83e8c },
+  { id: 'yara', name: 'Yara', jersey: 'lime', team: 'zwart', number: 108, style: 'sprinter', mass: 68, ftp: 285, sprint: 930, stamina: 19, cda: 0.29, jump: 1.0, skin: 0x8d5524, helmet: 0x8ac926 },
+  { id: 'tibo', name: 'Tibo', jersey: 'marine', team: 'blauw', number: 119, style: 'rouleur', mass: 76, ftp: 315, sprint: 830, stamina: 21, cda: 0.3, jump: 0.97, skin: 0xc68642, helmet: 0xf2f2f2 },
 ];
 
 // Fietsmodellen (public/models/bikes/<id>.glb, gebouwd met

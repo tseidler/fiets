@@ -71,7 +71,10 @@ export class CxField {
       if (!b.finished && b.lap > this.laps) {
         b.finished = true;
         this.finishOrder.push(b);
+        if (this.finishOrder.length === 1) b.cheerT = 4; // de winnaar juicht
       }
+      if (b.cheerT > 0) b.cheerT -= dt;
+      b.cheering = b.cheerT > 0;
     }
     if (riding) this.contacts(all, dt);
     for (const b of this.bots) {

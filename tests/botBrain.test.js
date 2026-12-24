@@ -172,9 +172,9 @@ test('ploeg: knecht jaagt op kop als de vlucht terug moet, de vlucht zelf laat h
   esc.brain.escape = true;
   decide(me, me.brain, { slope: 0, toFinish: 3000, riders: [me, esc], obstacles: [] }, 0.05);
   assert.equal(me.brain.mode, 'tempo', 'volgt de vluchter niet');
-  decide(me, me.brain, { slope: 0, toFinish: 3000, riders: [me, esc], obstacles: [], chase: true }, 0.05);
+  decide(me, me.brain, { slope: 0, toFinish: 3000, riders: [me, esc], obstacles: [], chase: 1.3 }, 0.05);
   assert.equal(me.brain.mode, 'jagen');
-  assert.ok(me.engine.target > me.spec.ftp * 1.2);
+  assert.ok(me.engine.target > me.spec.ftp * 1.25);
   // de vluchter rijdt eerst ver boven zijn basiswattage
   decide(esc, esc.brain, { slope: 0, toFinish: 3000, riders: [me, esc], obstacles: [] }, 0.05);
   assert.equal(esc.brain.mode, 'ontsnapping');

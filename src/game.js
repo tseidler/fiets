@@ -810,7 +810,7 @@ export class Race {
     const bi = this.peloton.info;
     const mmss = `0:${String(Math.min(59, Math.round(bi.gapS))).padStart(2, '0')}`;
     const gapTxt = bi.n > 0 && bi.gap > 25
-      ? (bi.playerIn ? `IN THE BREAK (${bi.n}) · peloton at ${mmss}` : `BREAK ${bi.names.slice(0, 3).join(', ')} · +${mmss}`) + (bi.chase ? ' · CHASE ON' : '')
+      ? (bi.playerIn ? `IN THE BREAK (${bi.n}) · peloton at ${mmss}` : `BREAK ${bi.names.slice(0, 3).join(', ')} · +${mmss}`) + (bi.chase >= 1.3 ? ' · CHASE ON' : '')
       : '';
     if (gapTxt !== this._gapTxt) {
       this._gapTxt = gapTxt;

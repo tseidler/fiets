@@ -249,14 +249,33 @@ export class CxRace {
         this.toast(IS_MOBILE ? 'PLANKS — tap to jump !' : 'PLANKS — jump ! (space)', 2200);
       }
     }
-    this.field.update(dt, pl, this.time, riding);
+    this.field.update(dt, pl, this.time, riding || this.phase === 'finished');
     if (pl.lap !== this._lastLap) {
       this._lastLap = pl.lap;
-      if (pl.lap > LAPS) { this.finish(); return; }
-      if (pl.lap > 1) sfx.fanfare();
-      this.toast(pl.lap === LAPS ? 'LAST LAP ! 🔔' : `LAP ${pl.lap}`, 1600);
-      if (pl.lap === LAPS && LAPS > 1) this.crowd.cheer(0.9);
-      else if (pl.lap > 1) this.crowd.burst(0.5, 3);
+      if (pl.lap > LAPS) {
+        // Over de streep: nog even uitbollen (de winnaar juicht), dan de uitslag.
+        if (this.phase === 'riding') {
+          this.field.finishOrder.push(pl);
+          this.finalPlace = this.field.finishOrder.length;
+          this.phase = 'finished';
+          this.finishT = 3.2;
+          pl.cheering = this.finalPlace === 1;
+          pl.engine.setTarget(0);
+          this.crowd.finale();
+          sfx.fanfare();
+          this.toast(this.finalPlace === 1 ? '🏆 VICTOIRE !' : `FINISH — P${this.finalPlace}`, 3000);
+        }
+      } else {
+        if (pl.lap > 1) sfx.fanfare();
+        this.toast(pl.lap === LAPS ? 'LAST LAP ! 🔔' : `LAP ${pl.lap}`, 1600);
+        if (pl.lap === LAPS && LAPS > 1) this.crowd.cheer(0.9);
+        else if (pl.lap > 1) this.crowd.burst(0.5, 3);
+      }
+    }
+    if (this.phase === 'finished') {
+      this.finishT -= dt;
+      pl.step(dt, { brake: false, steer: 0 }, this.time);
+      if (this.finishT <= 0) { this.finish(); return; }
     }
     pl.pose(dt);
     pl.place(dt);
@@ -433,9 +452,7 @@ export class CxRace {
     this.hud.toast.classList.add('hidden');
     this.hud.corner.classList.add('hidden');
     const pl = this.player;
-    this.field.finishOrder.push(pl);
-    const place = this.field.finishOrder.length;
-    this.crowd.finale();
+    const place = this.finalPlace;
     this.rideAudio.update(0, { speed: 0, muted: true });
     const total = pl.lapTimes.reduce((a, b) => a + b, 0);
     const bestTime = Number(localStorage.getItem(BEST_TIME_KEY + this.recKey) || 0);

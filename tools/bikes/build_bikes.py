@@ -842,13 +842,23 @@ def susp_fork(mb, coll, ax, tc, legx, rs, rl, mats, t_ht, ht_w, ht_d):
     """Verende voorvork. Onderpoten met brug zijn één gegoten stuk; de kroon
     (tc = hoogte op de stuuras) loopt als schouders van de binnenpoten omhoog
     naar het midden en gaat daar met de doorsnede (ht_w, ht_d) over in de
-    onderkant van het balhoofd (t_ht). mb krijgt 'matte' als eerste materiaal."""
+    onderkant van het balhoofd (t_ht). mb krijgt 'matte' als eerste materiaal.
+
+    De poten lopen evenwijdig aan de stuuras, LEG_OFF ervoor (de kroon zit
+    dus compact onder het balhoofd); de rest van de vorksprong zit onderaan,
+    in een gegoten uitvalpat dat van de onderpoot naar voren naar de as reikt."""
     mat = mats['matte']
     assert mb.mi(mat) == 0
     nref = V(0, ax.n[0], ax.n[1])
+    LEG_OFF = 0.006
+    rake = (ax.FA[0] - ax.P0[0]) * ax.n[0] + (ax.FA[1] - ax.P0[1]) * ax.n[1]
+    sh = rake - LEG_OFF  # zoveel ligt de as vóór de pootlijn
+
+    def leg(t, fwd=0.0):
+        return ax.leg(t, fwd - sh)
     for sx in (-1, 1):
         x = sx * legx
-        tube(mb, [(x, *ax.leg(0.25)), (x, *ax.leg(tc - 0.012))], rs, mats['gold'], segs=18, per=1)
+        tube(mb, [(x, *leg(0.25)), (x, *leg(tc - 0.012))], rs, mats['gold'], segs=18, per=1)
         cyl_x(mb, ax.leg(0.0), sx * (legx - 0.018), sx * (legx + 0.02), 0.011, mat, segs=14)
     # onderpoten + brug (arch) voor de band langs
     lo = MB('LowersTmp')
@@ -856,17 +866,23 @@ def susp_fork(mb, coll, ax, tc, legx, rs, rl, mats, t_ht, ht_w, ht_d):
     dl = 2 * rl
     for sx in (-1, 1):
         x = sx * legx
-        sweep(lo, [(x, *ax.leg(-0.022)), (x, *ax.leg(0.03)), (x, *ax.leg(0.2)), (x, *ax.leg(0.258)),
-                   (x, *ax.leg(0.284))], [dl * 0.9, dl, dl, dl * 1.1, dl], [dl * 1.15, dl, dl, dl * 1.1, dl], mat,
+        sweep(lo, [(x, *leg(0.012)), (x, *leg(0.05)), (x, *leg(0.2)), (x, *leg(0.258)),
+                   (x, *leg(0.284))], [dl * 0.92, dl, dl, dl * 1.1, dl], [dl * 0.92, dl, dl, dl * 1.1, dl], mat,
               segs=18, per=3)
+        # uitvalpat: vloeit uit de onderkant van de poot naar voren om de as
+        sweep(lo, [(x, *leg(0.075)), (x, *leg(0.03, sh * 0.25)), (x, *leg(0.004, sh * 0.72)), (x, *ax.leg(-0.006)),
+                   (x, *ax.leg(-0.02, 0.004))], [dl * 0.8, dl * 0.9, dl * 0.82, 0.03, 0.022],
+              [dl * 0.8, dl * 1.0, dl * 0.95, 0.036, 0.026], mat, segs=16, ex=2.2, per=5)
     # brug: een lage, vloeiende boog die uit de bovenkant van de onderpoten
-    # komt en ruim boven de band langs loopt (geen losse hoorntjes)
-    arch = [(-legx, *ax.leg(0.235, rl * 0.3)), (-legx * 0.93, *ax.leg(0.315, 0.014)), (-legx * 0.55, *ax.leg(0.364, 0.026)),
-            (0, *ax.leg(0.376, 0.03)), (legx * 0.55, *ax.leg(0.364, 0.026)), (legx * 0.93, *ax.leg(0.315, 0.014)),
-            (legx, *ax.leg(0.235, rl * 0.3))]
-    sweep(lo, arch, [dl * 0.8, 0.026, 0.022, 0.022, 0.022, 0.026, dl * 0.8], [dl * 0.8, 0.03, 0.028, 0.028, 0.028, 0.03, dl * 0.8],
-          mat, segs=12, ex=2.4, per=5)
-    merge_piece(mb, lo, coll, voxel=0.0025, faces=6000, smooth=3, fillet=60)
+    # komt en vlak boven de band langs loopt (geen losse hoorntjes)
+    half = [(1.0, 0.235, rl * 0.3, dl * 0.8, dl * 0.8), (0.94, 0.305, 0.014, 0.026, 0.03),
+            (0.66, 0.347, 0.024, 0.022, 0.028), (0.34, 0.362, 0.029, 0.022, 0.028)]
+    mid = (0.0, 0.367, 0.031, 0.022, 0.028)
+    pts = [(-k, t, f, w, d) for k, t, f, w, d in half] + [mid] + [(k, t, f, w, d) for k, t, f, w, d in half[::-1]]
+    # de boog buigt van de pootlijn naar voren tot boven de band (de as ligt sh vóór de poten)
+    sweep(lo, [(k * legx, *leg(t, f + (sh * (1 - abs(k)) ** 0.6 if abs(k) < 1 else 0.0))) for k, t, f, w, d in pts],
+          [q[3] for q in pts], [q[4] for q in pts], mat, segs=12, ex=2.4, per=5)
+    merge_piece(mb, lo, coll, voxel=0.0025, faces=6500, smooth=3, fillet=60)
     # kroon uit één stuk
     cr = MB('CrownTmp')
     cr.mi(mat)
@@ -875,9 +891,9 @@ def susp_fork(mb, coll, ax, tc, legx, rs, rl, mats, t_ht, ht_w, ht_d):
     # klem om elke binnenpoot.
     dc = 2 * rs + 0.012
     for sx in (-1, 1):
-        sweep(cr, [(0, *ax(tc + 0.006)), (sx * legx * 0.45, *lerp2(ax(tc + 0.002), ax.leg(tc + 0.002), 0.45)),
-                   (sx * legx * 0.88, *lerp2(ax(tc - 0.012), ax.leg(tc - 0.012), 0.9)),
-                   (sx * legx, *ax.leg(tc - 0.026)), (sx * legx, *ax.leg(tc - 0.05))],
+        sweep(cr, [(0, *ax(tc + 0.006)), (sx * legx * 0.45, *lerp2(ax(tc + 0.002), leg(tc + 0.002), 0.45)),
+                   (sx * legx * 0.88, *lerp2(ax(tc - 0.012), leg(tc - 0.012), 0.9)),
+                   (sx * legx, *leg(tc - 0.026)), (sx * legx, *leg(tc - 0.05))],
               [0.03, 0.026, 0.03, dc, dc - 0.003], [0.044, 0.036, 0.034, dc, dc - 0.003], mat, segs=18, ex=2.2, per=5,
               ref=nref)
     sweep(cr, [(0, *ax(tc - 0.02)), (0, *ax(tc + 0.004)), (0, *ax(t_ht))], [0.044, ht_w * 0.9, ht_w],

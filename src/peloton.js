@@ -5,6 +5,7 @@
 import { CHARACTERS, BOTS, BIKES, TEAMS } from './data.js';
 import { IS_MOBILE } from './touch.js';
 import { buildRig, setDetail } from './models.js';
+import { kitColor, KIT_FAMILY } from './textures.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy, packDraft, powerFor } from './physics.js';
 import { newBrain, decide, BOT_STEER, HOME_T } from './botBrain.js';
 
@@ -109,7 +110,25 @@ export class Peloton {
     this.crashLog = []; // valpartijen van bots (debug, ?debug)
     // De twee renners die de speler niet koos + de vaste computer-renners:
     // elf tegenstanders, met de speler een peloton van twaalf.
-    const chars = [...CHARACTERS.filter((c) => c.id !== playerChar.id), ...BOTS];
+    // Ploegtenue van deze koers: per ploeg het tenue (en de helm) van één
+    // van haar renners, geloot.
+    const kitRng = rng.fork(55);
+    this.teamColor = {};
+    const kitOf = {};
+    const used = new Set();
+    for (const t of Object.keys(TEAMS)) {
+      // niet twee ploegen in dezelfde kleurfamilie (rood en roze, blauw en marine)
+      const mates = BOTS.filter((c) => c.team === t);
+      const fresh = mates.filter((c) => !used.has(KIT_FAMILY[c.jersey]));
+      const owner = kitRng.pick(fresh.length ? fresh : mates);
+      used.add(KIT_FAMILY[owner.jersey]);
+      kitOf[t] = owner;
+      this.teamColor[t] = kitColor(owner.jersey);
+    }
+    const chars = [
+      ...CHARACTERS.filter((c) => c.id !== playerChar.id),
+      ...BOTS.map((c) => ({ ...c, jersey: kitOf[c.team].jersey, helmet: kitOf[c.team].helmet })),
+    ];
     const raceBikes = BIKES.filter((b) => b.type === 'race');
     // Opstelling [m vóór de speler, x]: vier rijen van drie, de speler
     // middenin de derde rij (twee rijen vóór hem, één erachter).
@@ -129,11 +148,11 @@ export class Peloton {
     this.riders = [...this.bots]; // + speler, zie update()
     // Ploegen: knechten krijgen hun kopman zodra de speler bekend is (update).
     this.teamsSet = false;
-    // Vroege vlucht (alleen in een etappe): één knecht uit drie ploegen gaat
+    // Vroege vlucht (alleen in een etappe): een knecht uit twee ploegen gaat
     // er na een paar honderd meter vandoor.
     this.rng = rng.fork(77);
     this.breakAt = stage ? startZ + this.rng.range(380, 720) : Infinity;
-    this.info = { n: 0, gap: 0, gapS: 0, playerIn: false, chase: false, ease: false, names: [], teams: new Set() };
+    this.info = { n: 0, gap: 0, gapS: 0, playerIn: false, chase: 0, ease: 0, names: [], teams: new Set() };
     this.letGoT = 0;
     this.news = []; // meldingen voor het HUD (game.js leest en leegt)
     this.groupT = 0;
@@ -155,63 +174,65 @@ export class Peloton {
     }
   }
 
-  // Groepen (gaten > SPLIT m scheiden groepen): het peloton is de voorste
-  // groep van minstens vier renners (anders de grootste); wie daarvóór rijdt
-  // zit in de vlucht. Zet r.inBreak en this.info.
+  // Vlucht en peloton. De kop van het peloton is de derde renner die niet
+  // in de geplande vlucht zit (één of twee losse aanvallers maken nog geen
+  // peloton); wie daar meer dan SPLIT m vóór rijdt, zit in de vlucht (ook de
+  // speler of een aanvaller die de sprong maakte). Zet r.inBreak en this.info.
   updateGroups(player, dt = 0.5) {
-    const SPLIT = 18;
+    const SPLIT = 18, LEASH = 8;
     const act = this.riders.filter((r) => !r.finished);
     act.sort((a, b) => b.z - a.z);
-    let best = -1, big = 0, bigN = 0, start = 0;
-    for (let i = 1; i <= act.length; i++) {
-      if (i === act.length || act[i - 1].z - act[i].z > SPLIT) {
-        if (best < 0 && i - start >= 4) best = start;
-        if (i - start > bigN) { bigN = i - start; big = start; }
-        start = i;
-      }
-    }
-    if (best < 0) best = big;
-    // Een vlucht is klein (hooguit vier, minder dan een derde van het veld);
-    // in de finale valt alles uiteen en heet het geen vlucht meer.
-    const front0 = act[best];
-    const toFin0 = this.stage && front0 ? this.stage.length - front0.z : Infinity;
-    if (best > 4 || best * 3 > act.length || toFin0 < 900) best = 0;
-    if (this.letGoT > 0) this.letGoT -= dt;
-    const front = act[best];
+    const bunch = act.filter((r) => !(r.brain && r.brain.escape));
+    const front = bunch[Math.min(2, bunch.length - 1)] ?? act[0];
     const info = this.info;
-    const was = info.n;
-    info.n = best;
-    info.names.length = 0;
-    const teams = new Set();
-    for (let i = 0; i < act.length; i++) {
-      act[i].inBreak = i < best;
-      if (i < best) { info.names.push(act[i] === player ? 'YOU' : act[i].name); teams.add(act[i].team); }
-    }
-    info.playerIn = !!player.inBreak;
-    info.gap = best > 0 ? act[0].z - front.z : 0;
-    info.gapS = info.gap / Math.max(5, front ? front.speed : 10);
-    info.teams = teams;
-    // De jacht begint zó dat de vlucht nog net te halen is.
     const toFinish = this.stage && front ? this.stage.length - front.z : Infinity;
-    info.chase = best > 0 && toFinish < Math.max(2200, info.gap * 22);
-    // Zolang er niet gejaagd wordt, laat het peloton de vlucht lopen.
-    info.ease = !info.chase && (best > 0 || this.letGoT > 0) && toFinish > 1700;
+    if (this.letGoT > 0) this.letGoT -= dt;
+    info.names.length = 0;
+    info.teams.clear();
+    let n = 0;
+    for (const r of act) {
+      r.inBreak = !!front && r.z > front.z + SPLIT;
+      if (r.inBreak) n++;
+    }
+    // Meer dan vijf vooruit is geen vlucht meer (het veld is gebroken), en in
+    // de laatste 500 m is het ieder voor zich.
+    if (n > 5 || toFinish < 500) {
+      n = 0;
+      for (const r of act) r.inBreak = false;
+    }
+    for (const r of act) {
+      if (!r.inBreak) continue;
+      info.names.push(r === player ? 'YOU' : r.name);
+      info.teams.add(r.team);
+    }
+    info.n = n;
+    info.playerIn = !!player.inBreak;
+    info.gap = n > 0 ? act[0].z - front.z : 0;
+    info.gapS = info.gap / Math.max(5, front ? front.speed : 10);
+    // De jacht begint in de finale. Tot dan houdt het peloton de vlucht aan
+    // de lijn: inhouden tot het gat LEASH s is, daarna het tempo erop.
+    // chase = hoe hard de knechten van de ploegen zonder vluchter op kop
+    // werken (× basiswattage): 0 = niet, controleren, of voluit jagen.
+    info.chase = n === 0 ? 0 : toFinish < 1900 ? 1.3 : info.gapS > LEASH ? (info.gapS > LEASH * 1.6 ? 1.25 : 1.15) : 0;
+    info.ease = info.chase || toFinish <= 1900 ? 0 : n > 0 || this.letGoT > 0 ? 0.82 : 0;
     // Ingelopen vluchters rijden weer gewoon mee.
     for (const b of this.bots) {
-      if (b.brain.escape && b.brain.escapeT > 70 && !b.inBreak) b.brain.escape = false;
+      if (b.brain.escape && b.brain.escapeT > 100 && !b.inBreak) b.brain.escape = false;
     }
     // De geplande vlucht: 'weg' zodra een vluchter 30 m heeft, 'gegrepen'
     // als geen van hen meer vooruit is (één melding).
     const out = this.bots.some((b) => b.brain.escape && b.inBreak);
     if (out && info.gap > 30) this.breakGone = true;
-    this.outT = out ? 0 : (this.outT ?? 0) + dt; // even samen met een groepje telt niet
-    if (this.breakGone && this.outT > 4 && toFin0 >= 900) { this.breakGone = false; this.news.push('BREAK CAUGHT !'); }
+    this.outT = out ? 0 : (this.outT ?? 0) + dt;
+    if (this.breakGone && this.outT > 4 && toFinish >= 500) { this.breakGone = false; this.news.push('BREAK CAUGHT !'); }
     // Start van de vlucht.
     if (act.length && act[0].z > this.breakAt) {
       this.breakAt = Infinity;
-      // de drie vrije knechten (één per ploeg) die het verst vooraan rijden
+      // twee van de vrije knechten (één per ploeg), bij voorkeur de sterkste
+      // en wie vooraan rijdt: zo blijven er twee ploegen over die moeten jagen
       const free = this.bots.filter((b) => b.brain.role === 'helper' && !b.brain.waiter && !b.crashed)
-        .sort((a, b) => b.z - a.z).slice(0, 3);
+        .map((b) => [b, b.spec.ftp + this.rng.next() * 35 + (b.z - act[0].z) * 2]) // sterk en vooraan
+        .sort((a, b) => b[1] - a[1]).slice(0, 2).map((e) => e[0]);
       const names = [];
       for (const b of free) {
         b.brain.escape = true;
@@ -288,9 +309,8 @@ export class Peloton {
         slope, toFinish, riders: this.riders, obstacles: this.world.obstacles.active,
         roadHalf: t.roadWidthAt(b.z) / 2, rollMul: b.onPave ? b.spec.paveRoll : 1, cross: zn.cross, drag: zn.fx.drag || 1,
         // jagen: alleen ploegen zonder renner in de vlucht
-        chase: this.info.chase && !b.inBreak && !this.info.teams.has(b.team),
-        ease: this.info.ease && !b.inBreak,
-        chasing: this.info.chase && !b.inBreak, // er wordt gejaagd (door hem of door anderen)
+        chase: !b.inBreak && !this.info.teams.has(b.team) ? this.info.chase : 0,
+        ease: b.inBreak ? 0 : this.info.ease, // tempofactor van het peloton (0 = geen)
       }, dt);
     }
     const P = b.engine.step(dt, true, b.draft);
@@ -336,7 +356,7 @@ export class Peloton {
       if (o.pave) {
         if (Math.abs(dz) < o.d / 2 && b.grounded) b.onPave = true;
       } else if (
-        b.invuln <= 0 && Math.abs(dz) < o.d / 2 + 0.45 && b.y - o.oy < o.h - 0.06 &&
+        !b.finished && b.invuln <= 0 && Math.abs(dz) < o.d / 2 + 0.45 && b.y - o.oy < o.h - 0.06 &&
         b.x + RIDER_HW > o.xa && b.x - RIDER_HW < o.xb
       ) {
         this.crashLog.push({
@@ -441,7 +461,7 @@ export class Peloton {
   standings(player) {
     const rows = this.riders.map((r) => ({
       name: r === player ? 'YOU' : r.name, z: r.z, isPlayer: r === player,
-      color: TEAMS[r.team]?.color ?? '#888', mate: r !== player && r.team === player.team,
+      color: this.teamColor[r.team] ?? '#888', mate: r !== player && r.team === player.team,
     }));
     const rank = (r) => {
       const i = this.finishOrder.indexOf(r.isPlayer ? 'YOU' : r.name);

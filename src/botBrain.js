@@ -180,8 +180,10 @@ export function decide(me, b, ctx, dt) {
   b.attackCD -= dt;
   if (b.attackT > 0) b.attackT -= dt;
   // ease: er is een vlucht weg en niemand jaagt: het peloton houdt in.
-  const ease = ctx.ease && !b.escape;
-  const tempoW = spec.ftp * b.tempo * (b.style === 'klimmer' && hill ? 1.08 : 1) * (tank < 0.4 ? 0.88 : 1) * (ease ? 0.86 : 1);
+  // (ctx.ease = tempofactor: < 1 inhouden, > 1 de vlucht aan de lijn houden)
+  const ease = b.escape ? 0 : ctx.ease || 0;
+  const tempoBase = spec.ftp * b.tempo * (b.style === 'klimmer' && hill ? 1.08 : 1) * (tank < 0.4 ? 0.88 : 1);
+  const tempoW = tempoBase * (ease || 1);
 
   let P;
   // Eigen baan: vlak na de start nog de startbaan, daarna geleidelijk de
@@ -209,9 +211,6 @@ export function decide(me, b, ctx, dt) {
     }
   }
   b.pullT = onFront && wheel ? b.pullT + dt : Math.max(0, b.pullT - dt * 3);
-  // Er wordt gejaagd en hij hoort niet bij de jagers: snel van kop af, zodat
-  // de ploegen die werken erlangs kunnen.
-  if (ctx.chasing && !(ctx.chase && b.role === 'helper') && !b.escape && onFront && wheel) b.pullT += dt * 6;
   if (b.pullT > b.pullMax && !finale && !(b.homeT > 0)) {
     b.pullT = 0;
     b.pullMax = b.rng.range(...(PULL_T[b.style] ?? PULL_T.allround));
@@ -241,7 +240,7 @@ export function decide(me, b, ctx, dt) {
   } else if (b.swingT > 0) {
     // Beurt gedaan: opzij en inhouden tot de rest voorbij is.
     b.mode = 'aflossen';
-    P = tempoW * 0.7;
+    P = b.escape ? spec.ftp * 0.92 : tempoW * 0.7; // in de vlucht kort en vlot
     tx = b.swingX;
   } else if (b.waiting) {
     b.mode = 'wachten';
@@ -251,9 +250,28 @@ export function decide(me, b, ctx, dt) {
   } else if (b.escape && tank > 0.12 && !escLead) {
     // Vroege vlucht: hard weg, daarna een tempo dat hij volhoudt.
     b.mode = 'ontsnapping';
-    // vol tot hij los is (op kop en minstens 12 s weg), hooguit 45 s
-    P = spec.ftp * (b.escapeT < 45 && !(onFront && b.escapeT > 12 && !wheel) ? 1.45 : 1.1);
-    if (lead) tx = passX(me, lead, tx);
+    // Medevluchters vóór hem (nog naartoe rijden) en achter hem (op wachten).
+    let ahead = false, behind = false;
+    for (const o of ctx.riders) {
+      if (o === me || o.crashed || !(o.brain && o.brain.escape)) continue;
+      const d = o.z - me.z;
+      if (d > 6 && d < 90) ahead = true;
+      else if (d < -3 && d > -70) behind = true;
+    }
+    if (!onFront) {
+      // nog in het peloton: langs de kant naar voren, vol gas
+      P = spec.ftp * 1.5;
+      tx = (me.x >= 0 ? 1 : -1) * (lim - 0.25);
+    } else if (ahead) {
+      P = spec.ftp * (tank > 0.25 ? 1.45 : 1.12); // de sprong naar de kopgroep
+    } else if (b.escapeT < 12) {
+      P = spec.ftp * 1.45; // het gat slaan
+    } else if (behind && b.escapeT < 80) {
+      P = spec.ftp * 0.9; // even wachten: samen kom je verder
+    } else {
+      // in de finale is de koek op: het tempo zakt, het peloton komt terug
+      P = spec.ftp * (ctx.toFinish < 1900 ? 1.04 : 1.14);
+    }
   } else if (b.attackT > 0 && tank > 0.3) {
     b.mode = 'aanval';
     P = spec.ftp * 1.35;
@@ -267,7 +285,7 @@ export function decide(me, b, ctx, dt) {
     if (work && onFront) {
       // Knecht op kop: jagen op de vlucht of de sprint aantrekken.
       b.mode = finale ? 'trein' : 'jagen';
-      P = spec.ftp * (finale ? 1.24 : 1.32);
+      P = spec.ftp * Math.max(finale ? 1.24 : 0, ctx.chase || 0);
     } else if (lead) {
       // Snelheid die het gat op FOLLOW_GAP brengt, en het vermogen daarvoor
       // (uit de wind) plus een versnellingsterm. Aansluiten met een
@@ -283,7 +301,7 @@ export function decide(me, b, ctx, dt) {
       // wind zou hij dat met 60% van zijn tempowattage halen): erlangs, als
       // er een vrije baan is. Niet in de eerste seconden na de start: dan
       // komt het hele peloton nog samen op snelheid.
-      const slow = !(b.homeT > 0) && dz < 6 && powerFor(spec, lead.speed, ctx.slope, 1) * (ctx.drag ?? 1) < tempoW * 0.6;
+      const slow = !(b.homeT > 0) && dz < 6 && powerFor(spec, lead.speed, ctx.slope, 1) * (ctx.drag ?? 1) < tempoBase * 0.6;
       // Knecht die moet werken: opschuiven naar de kop, langs wie niet werkt.
       const moveUp = work && dz < 6 && !(lead.brain && (lead.brain.mode === 'jagen' || lead.brain.mode === 'trein'));
       const px = slow || moveUp ? passLane(me, lead, tx, ctx.riders, lim) : null;
@@ -312,7 +330,7 @@ export function decide(me, b, ctx, dt) {
   // Niet tegen een buurman aan sturen; ingesloten = inhouden.
   const clear = keepClear(me, tx, ctx.riders, lim);
   tx = clear.tx;
-  if (clear.yield && b.mode !== 'sprint') {
+  if (clear.yield && b.mode !== 'sprint' && b.mode !== 'ontsnapping') {
     P *= 0.7; // niet te hard: remmen plant zich door het hele peloton voort
     brake = Math.max(brake, 0.5);
   }

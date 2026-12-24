@@ -393,9 +393,9 @@ export function buildRealRider(char, bike, anchors, number) {
         }
         if (side > 0 && drink > 0) {
           // mond: voor en boven het nekgewricht
-          _u.set(0.03, hy + NECK[1] * c + 0.1, hz + NECK[1] * s + 0.17);
+          _u.set(0.05, hy + NECK[1] * c + 0.07, hz + NECK[1] * s + 0.2);
           _H.lerp(_u, drink);
-          _u.set(0.9, -0.5, 0.1);
+          _u.set(0.35, -1, 0.15); // elleboog omlaag, iets naar buiten
           _pole.lerp(_u, drink);
           k = Math.max(k, drink);
         }

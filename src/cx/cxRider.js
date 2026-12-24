@@ -75,7 +75,8 @@ export class CxRider {
     this.rig.rotation.order = 'YXZ';
     this._p = {};
     this._w = {};
-    this._anim = { phase: 0, speed: 0, steer: 0, stand: 0 };
+    this._anim = { phase: 0, speed: 0, steer: 0, stand: 0, cheer: 0 };
+    this.cheering = false; // armen omhoog (de winnaar op de streep)
   }
 
   // Afgelegde weg sinds de start (voor het klassement).
@@ -264,6 +265,7 @@ export class CxRider {
     const hard = (p.grade > 0.07 && this.engine.power > this.spec.ftp * 0.8) || this.engine.power > this.spec.ftp * 1.3;
     const a = this._anim;
     a.stand += ((hard && !this.crashed && this.footT <= 0 && this.grounded && this.speed > 1.2 ? 1 : 0) - a.stand) * Math.min(1, dt * 5);
+    a.cheer += ((this.cheering && !this.crashed ? 1 : 0) - a.cheer) * Math.min(1, dt * 4);
     a.phase = this.pedalPhase;
     a.speed = this.speed;
     a.steer = this.steerA;
