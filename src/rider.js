@@ -12,6 +12,7 @@
 //     op de pedalen zet (voet blijft vlak, enkel achter de pedaalas).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { cloudShadowHook } from './cloudShadow.js';
 import {
   riderJerseyTexture, sleeveTexture, raceNumberTexture, bibTexture, riderSockTexture, fabricNormalTexture, RAINBOW,
 } from './textures.js';
@@ -66,10 +67,28 @@ export const hasRiderModel = () => parts !== null;
 // scherende hoek (sheen). Alle modelmaterialen dragen het kleurattribuut van
 // het model (ambient occlusion × kleurvariatie) → vertexColors.
 function lycra(opts, repX, repY) {
-  return new THREE.MeshPhysicalMaterial({
+  return formShade(new THREE.MeshPhysicalMaterial({
     roughness: 0.6, vertexColors: true, sheen: 0.25, sheenRoughness: 0.5, sheenColor: 0xffffff,
     normalMap: fabricNormalTexture(repX, repY), normalScale: new THREE.Vector2(0.25, 0.25), ...opts,
-  });
+  }), [0.55, 0.55, 0.58], 0.5);
+}
+
+// Vormschaduw: waar het oppervlak van de kijker wegdraait (de randen van een
+// arm, been of romp) wordt de kleur donkerder. Zo blijven ledematen rond
+// ogen, ook in vlak licht (bewolkt, wolkenschaduw) waar de zon geen vorm
+// geeft. tint = kleur waarmee de rand vermenigvuldigd wordt (huid: warm
+// roodbruin, zoals licht dat door de huid schijnt), k = sterkte.
+function formShade(mat, tint, k) {
+  mat.onBeforeCompile = (sh) => {
+    cloudShadowHook(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float fsNv = clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(${tint.map((v) => v.toFixed(3)).join(', ')}), pow(1.0 - fsNv, 1.6) * ${k.toFixed(3)});
+      }`);
+  };
+  mat.customProgramCacheKey = () => `form-${tint.join('-')}-${k}`;
+  return mat;
 }
 
 // Materialen die voor alle renners gelijk zijn (broek): één keer gemaakt.
@@ -78,7 +97,6 @@ function sharedMaterials() {
   if (!sharedMats) {
     sharedMats = {
       Lycra: lycra({ color: 0x15161b, roughness: 0.5, sheen: 0.12 }, 110, 60),
-      BibLeg: lycra({ map: bibTexture(), roughness: 0.5, sheen: 0.12 }, 100, 60),
     };
     for (const m of Object.values(sharedMats)) m.userData.shared = true;
   }
@@ -100,7 +118,10 @@ function riderMaterials(char, number) {
       ...(rainbow ? { LycraBand: new THREE.MeshStandardMaterial({ color: RAINBOW[4], roughness: 0.4, vertexColors: true }) } : {}),
     },
     ...sharedMaterials(),
-    Skin: new THREE.MeshStandardMaterial({ color: char.skin, roughness: 0.52, vertexColors: true }),
+    Skin: formShade(new THREE.MeshStandardMaterial({ color: char.skin, roughness: 0.5, vertexColors: true }),
+      [0.56, 0.38, 0.33], 0.85),
+    // broekspijp met de zoom in de ploegkleur
+    BibLeg: lycra({ map: bibTexture(char.jersey), roughness: 0.5, sheen: 0.12 }, 100, 60),
     Jersey: lycra({ map: riderJerseyTexture(char.jersey) }, 180, 140),
     Sleeve: lycra({ map: sleeveTexture(char.jersey) }, 64, 40),
     Helmet: new THREE.MeshPhysicalMaterial({

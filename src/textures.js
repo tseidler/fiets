@@ -55,6 +55,28 @@ const JERSEY_SIDE = {
   rood: '#a81e1e', blauw: '#163b94', oranje: '#c56500', zwart: '#3a3d46', turkoois: '#0e8a93',
   paars: '#5a1f8f', roze: '#b82a6c', lime: '#6a9f17', marine: '#24457c',
 };
+// Ploegtenues: elk een eigen ontwerp in een steunkleur (accent) met een dunne
+// bies (accent2). De vier klassementstruien blijven klassiek (geen ontwerp).
+//   band    brede borstband met het logo erin      sash   schuine baan
+//   chevron V over borst en rug                     sides  gekleurde flanken + schouders
+//   fade    kleurverloop naar de zoom + ringen      hoops  drie ringen onder het logo
+//   split   onderste deel in de steunkleur, gekarteld
+// print = kleur van de opdruk (anders wit op donker, donker op licht);
+// sleeve = eigen mouwkleur.
+export const KIT = {
+  rood: { design: 'band', accent: '#ffffff', accent2: '#7d1414', print: '#b01c1c' },
+  blauw: { design: 'sash', accent: '#ffd23f', accent2: '#ffffff' },
+  oranje: { design: 'sides', accent: '#1b1d24', accent2: '#ffffff', sleeve: '#1b1d24' },
+  zwart: { design: 'fade', accent: '#ff3d7f', accent2: '#ffffff' },
+  turkoois: { design: 'hoops', accent: '#ffffff', accent2: '#0b3d57' },
+  paars: { design: 'chevron', accent: '#ffcf33', accent2: '#ffffff' },
+  roze: { design: 'split', accent: '#1a2a5c', accent2: '#ffffff' },
+  lime: { design: 'sash', accent: '#14161c', accent2: '#ffffff' },
+  marine: { design: 'band', accent: '#e8443a', accent2: '#ffffff', print: '#ffffff' },
+};
+// Kleur van de broekzoom per trui (wit staat vaal op een zwarte broek).
+const HEM = { polka: '#e02020' };
+
 // Op donkere truien witte opdruk.
 const LIGHT_PRINT = new Set(['green', 'rood', 'blauw', 'zwart', 'paars', 'roze', 'marine']);
 
@@ -146,13 +168,77 @@ const RJ = 1024;
 const RJ_SY = 1.29;
 const rjY = (h) => (1 - (h + 0.105) / 0.7) * RJ;
 
+// Tekent het ontwerp van een ploegtenue (zie KIT). x = canvas-pixels rond de
+// romp (256 = rug, 768 = borst), h = hoogte boven de heupen in meter. De
+// patronen sluiten aan op de naad (x = 0 ≡ 1024, onder de linkerarm).
+function kitDesign(g, kit) {
+  const A = kit.accent, B = kit.accent2 ?? kit.accent;
+  const poly = (pts, c) => {
+    g.fillStyle = c;
+    g.beginPath();
+    pts.forEach(([x, h], i) => (i ? g.lineTo(x, rjY(h)) : g.moveTo(x, rjY(h))));
+    g.closePath();
+    g.fill();
+  };
+  const band = (h0, h1, c) => poly([[0, h0], [RJ, h0], [RJ, h1], [0, h1]], c);
+  switch (kit.design) {
+    case 'band':
+      band(0.3, 0.425, A);
+      band(0.282, 0.292, B);
+      band(0.433, 0.443, B);
+      break;
+    case 'sash':
+      // voor: van de rechterschouder omlaag; rug: spiegelbeeld, sluit aan
+      for (const [d, c] of [[0, A], [-0.105, B]]) {
+        const w = c === A ? 0.09 : 0.014;
+        poly([[512, 0.4 + d], [1024, 0.2 + d], [1024, 0.2 + d - w], [512, 0.4 + d - w]], c);
+        poly([[0, 0.2 + d], [512, 0.4 + d], [512, 0.4 + d - w], [0, 0.2 + d - w]], c);
+      }
+      break;
+    case 'chevron':
+      for (const x0 of [0, 512]) {
+        poly([[x0, 0.42], [x0 + 256, 0.27], [x0 + 512, 0.42], [x0 + 512, 0.34], [x0 + 256, 0.19], [x0, 0.34]], A);
+        poly([[x0, 0.325], [x0 + 256, 0.175], [x0 + 512, 0.325], [x0 + 512, 0.31], [x0 + 256, 0.16], [x0, 0.31]], B);
+      }
+      break;
+    case 'sides':
+      for (const [x0, x1] of [[0, 118], [394, 630], [906, 1024]]) poly([[x0, 0.6], [x1, 0.6], [x1, -0.11], [x0, -0.11]], A);
+      for (const x of [118, 388, 630, 900]) poly([[x, 0.6], [x + 6, 0.6], [x + 6, -0.11], [x, -0.11]], B);
+      band(0.5, 0.6, A);
+      band(0.492, 0.5, B);
+      break;
+    case 'fade': {
+      const gr = g.createLinearGradient(0, rjY(0.3), 0, rjY(-0.08));
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(1, A);
+      g.fillStyle = gr;
+      g.fillRect(0, rjY(0.3), RJ, RJ);
+      for (const h of [0.285, 0.262, 0.245]) band(h, h + (h > 0.28 ? 0.012 : 0.006), A);
+      break;
+    }
+    case 'hoops':
+      band(0.265, 0.3, A);
+      band(0.235, 0.253, B);
+      band(0.212, 0.222, A);
+      break;
+    case 'split':
+      poly([[0, -0.11], [RJ, -0.11], [RJ, 0.2], [768, 0.265], [512, 0.2], [256, 0.265], [0, 0.2]], A);
+      poly([[0, 0.2], [256, 0.265], [512, 0.2], [768, 0.265], [RJ, 0.2], [RJ, 0.212], [768, 0.277], [512, 0.212],
+        [256, 0.277], [0, 0.212]], B);
+      break;
+    default:
+  }
+}
+
 export function riderJerseyTexture(kind) {
-  const t = makeTex(`rjersey4:${kind}`, RJ, RJ, (g) => {
-    const dark = LIGHT_PRINT.has(kind) ? '#ffffff' : '#14161c';
+  const t = makeTex(`rjersey5:${kind}`, RJ, RJ, (g) => {
+    const dark = KIT[kind]?.print ?? (LIGHT_PRINT.has(kind) ? '#ffffff' : '#14161c');
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, RJ, RJ);
+    const kit = KIT[kind];
+    if (kit) kitDesign(g, kit);
     // zijpanelen onder de armen, met platte naden
-    g.fillStyle = JERSEY_SIDE[kind] ?? '#e0e0e0';
+    g.fillStyle = kit?.design === 'sides' ? kit.accent : JERSEY_SIDE[kind] ?? '#e0e0e0';
     for (const x of [0, 512, 1024]) g.fillRect(x - 44, rjY(0.3), 88, RJ);
     if (kind === 'polka') {
       g.fillStyle = '#e02020';
@@ -192,6 +278,26 @@ export function riderJerseyTexture(kind) {
     g.fillRect(0, rjY(0.566), RJ, 3);
     g.fillStyle = 'rgba(0,0,0,0.16)';
     g.fillRect(768 - 9, 0, 18, RJ);
+    // Zoom met elastiek en een bies in de steunkleur.
+    g.fillStyle = JERSEY_SIDE[kind] ?? '#e0e0e0';
+    g.fillRect(0, rjY(-0.075), RJ, RJ);
+    g.fillStyle = kit?.accent2 ?? 'rgba(0,0,0,0.25)';
+    g.fillRect(0, rjY(-0.068), RJ, 5);
+    // Ingebakken vormschaduw: naar de taille en onder de armen donkerder,
+    // zodat de romp ook in vlak licht rond oogt.
+    const sh = g.createLinearGradient(0, rjY(0.36), 0, RJ);
+    sh.addColorStop(0, 'rgba(0,0,0,0)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.2)');
+    g.fillStyle = sh;
+    g.fillRect(0, 0, RJ, RJ);
+    for (const x of [0, 512, 1024]) {
+      const sd = g.createLinearGradient(x - 150, 0, x + 150, 0);
+      sd.addColorStop(0, 'rgba(0,0,0,0)');
+      sd.addColorStop(0.5, 'rgba(0,0,0,0.2)');
+      sd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = sd;
+      g.fillRect(x - 150, rjY(0.42), 300, RJ);
+    }
     // borst: logo
     const text = (str, x, h, px, maxW, font = 'italic 900') => {
       g.save();
@@ -214,6 +320,26 @@ export function riderJerseyTexture(kind) {
       // rug: logo over de schouders
       text('FIETS!', 256, 0.4, 70, 260);
       text('TEAM TERRY', 256, 0.345, 26, 220, '700');
+    }
+    // Sponsors: klein vignet linksboven op de borst, naam langs de flanken.
+    if (!bands) {
+      const bx = 880, by = rjY(0.452);
+      g.fillStyle = kit?.accent ?? dark;
+      g.fillRect(bx - 46, by - 17, 92, 34);
+      g.fillStyle = kit ? (kit.accent === '#ffffff' ? JERSEY_BASE[kind] : kit.accent2) : JERSEY_BASE[kind] ?? '#ffffff';
+      text('FRIS!', bx, 0.452, 22, 80);
+      g.globalAlpha = 0.7;
+      g.fillStyle = kit?.design === 'sides' ? kit.accent2 : dark;
+      for (const x of [0, 512, 1024]) {
+        g.save();
+        g.translate(x, rjY(0.13));
+        g.rotate(-Math.PI / 2);
+        g.font = 'italic 900 24px "Arial Black", Arial, sans-serif';
+        g.fillText('KETTINGKRACHT', 0, 0, 250);
+        g.restore();
+      }
+      g.globalAlpha = 1;
+      g.fillStyle = dark;
     }
     // drie rugzakken: bovenrand met elastiek, stiksels ertussen
     const py = rjY(0.128);
@@ -239,10 +365,18 @@ export function riderJerseyTexture(kind) {
 // zoom (canvas-onderkant) naar schouder over 0.20 m): regenboogboord vlak
 // boven het elastiek (dat rider.js groen kleurt), niet op het schouderstuk.
 export function sleeveTexture(kind, cuff = false) {
-  const withCuff = cuff && kind === 'rainbow';
-  const t = makeTex(`rsleeve2:${kind}:${withCuff}`, 256, 256, (g) => {
-    g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
+  const kit = KIT[kind];
+  const withCuff = cuff && (kind === 'rainbow' || !!kit);
+  const t = makeTex(`rsleeve3:${kind}:${withCuff}`, 256, 256, (g) => {
+    g.fillStyle = kit?.sleeve ?? JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, 256, 256);
+    if (withCuff && kit) {
+      // mouwboord in de steunkleur met een bies, vlak boven het elastiek
+      g.fillStyle = kit.sleeve ? JERSEY_BASE[kind] : kit.accent;
+      g.fillRect(0, 178, 256, 78);
+      g.fillStyle = kit.accent2;
+      g.fillRect(0, 168, 256, 6);
+    }
     if (kind === 'polka') {
       g.fillStyle = '#e02020';
       // zelfde maat als op de romp: de mouw is 0.30 m rond en 0.20 m lang
@@ -254,7 +388,7 @@ export function sleeveTexture(kind, cuff = false) {
         }
       }
     }
-    if (withCuff) {
+    if (withCuff && kind === 'rainbow') {
       // elastiek = onderste 3 cm (y > 218); daarboven geel, zwart, rood, blauw (elk 1 cm)
       RAINBOW.slice(0, 4).reverse().forEach((c, i) => {
         g.fillStyle = c;
@@ -313,8 +447,8 @@ export function raceNumberTexture(number = 1) {
 
 // Broekspijp (u rond de dij: 0.25 = rechts, 0.75 = links van de renner, v van
 // heup naar zoom): zwart lycra met paneelnaden en het teamlogo op de zijkant.
-export function bibTexture() {
-  const t = makeTex('rbib', 512, 512, (g) => {
+export function bibTexture(kind) {
+  const t = makeTex(`rbib2:${kind}`, 512, 512, (g) => {
     g.fillStyle = '#16171c';
     g.fillRect(0, 0, 512, 512);
     g.strokeStyle = 'rgba(255,255,255,0.09)';
@@ -339,6 +473,20 @@ export function bibTexture() {
       g.scale(1.65, 1);
       g.fillText('FIETS!', 0, 0, 150);
       g.restore();
+    }
+    // Zoom in de ploegkleur met een witte bies (canvas-onderkant = zoom).
+    g.fillStyle = HEM[kind] ?? JERSEY_BASE[kind] ?? '#2a2c33';
+    g.fillRect(0, 446, 512, 66);
+    g.fillStyle = '#f2f2f2';
+    g.fillRect(0, 438, 512, 5);
+    // vormschaduw: binnenkant van de dij (u = 0 en 0.5) iets donkerder
+    for (const x of [0, 256, 512]) {
+      const sd = g.createLinearGradient(x - 90, 0, x + 90, 0);
+      sd.addColorStop(0, 'rgba(0,0,0,0)');
+      sd.addColorStop(0.5, 'rgba(0,0,0,0.3)');
+      sd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = sd;
+      g.fillRect(x - 90, 0, 180, 512);
     }
   });
   t.flipY = false;
