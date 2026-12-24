@@ -1424,7 +1424,7 @@ def arm_raw(lk, arm, side, gc, frame, lod, W):
 
 def cloth(tb, origin, w, h, kind, side, hi):
     """Wapperend doek met dikte vanaf de stok (origin = bovenhoek aan de stok)."""
-    nu, nv = (14, 8) if hi else (4, 2)
+    nu, nv = (26, 16) if hi else (8, 5)  # fijn genoeg voor het Bretonse ruitjesveld en het Baskische kruis
     bu, bvv = FLAG_BREAKS.get(kind, ([], []))
     def lines(n, br):
         gap = 0.5 / n

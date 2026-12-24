@@ -60,7 +60,9 @@ export class CxRace {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 4000);
     this.track = new CxTrack(lapData, { snow: this.snow, wet: this.wet });
-    this.atmo = new Atmosphere(renderer, this.scene, this.camera, this.ambiance);
+    this.atmo = new Atmosphere(renderer, this.scene, this.camera, this.ambiance, { lowSun: 1 });
+    // Lichtbundels gedempt: tegen de zon in spoelen ze anders het publiek uit.
+    this.atmo.post.sunFxMax = 0.45;
     this.post = this.atmo.post;
     this.world = new CxWorld(this.scene, this.track, { snow: this.snow, lite: IS_MOBILE });
     this.snowfall = this.snow ? new Snowfall(this.scene) : null;

@@ -37,8 +37,16 @@ const TOD = new URLSearchParams(location.search).has('tod') ? Number(new URLSear
 // Het licht staat niet stil: update() schuift de stand mee met de voortgang
 // van de rit (dayCycle.js), laat wolkenschaduwen drijven en past de
 // belichting aan zoals een oog dat doet.
+// Lage zon: ze schijnt recht op alles wat rechtop staat (publiek, borden, je
+// eigen armen) en nauwelijks op de grond, wat felle mensen boven een donkere
+// baan geeft. Onder LOW_SUN graden wordt de zon daarom zwakker en het
+// hemellicht sterker; opts.lowSun = hoe sterk (veldrit 1: overal publiek en
+// borden; weg 0.3: de zonsondergang houdt daar zijn lange schaduwen).
+const LOW_SUN = 26, LOW_SUN_FULL = 8;
+
 export class Atmosphere {
-  constructor(renderer, scene, camera, ambiance) {
+  constructor(renderer, scene, camera, ambiance, opts = {}) {
+    this.lowSun = opts.lowSun ?? 0.3;
     this.scene = scene;
     this.renderer = renderer;
     this.camera = camera;
@@ -102,9 +110,12 @@ export class Atmosphere {
     this.skyFx.apply(st);
     this.hemi.color.setRGB(...st.hemiSky, THREE.SRGBColorSpace);
     this.hemi.groundColor.setRGB(...st.hemiGnd, THREE.SRGBColorSpace);
-    this.hemi.intensity = st.hemiI * 0.35;
+    const el = Math.atan2(st.sunPos[1], Math.hypot(st.sunPos[0], st.sunPos[2])) * 57.3;
+    const low = Math.min(1, Math.max(0, (LOW_SUN - el) / (LOW_SUN - LOW_SUN_FULL))) * this.lowSun;
+    this.hemi.intensity = st.hemiI * 0.35 * (1 + 0.9 * low);
     this.sun.color.setRGB(...st.sun, THREE.SRGBColorSpace);
-    this.sun.intensity = st.sunI * 1.15;
+    this.sun.intensity = st.sunI * 1.15 * (1 - 0.38 * low);
+    this.scene.environmentIntensity = 0.75 * (1 + 0.35 * low);
     // Zon ver weg in de richting van de lucht-zon: schaduwen kloppen met de
     // zonneschijf aan de hemel.
     this.skyFx.sunDir.toArray(this.sunOff);

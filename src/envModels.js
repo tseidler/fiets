@@ -7,6 +7,7 @@
 // slaat ze over).
 import * as THREE from 'three';
 import { cloudShadowHook } from './cloudShadow.js';
+import { fabricNormalTexture } from './textures.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -39,8 +40,12 @@ const NOISE_GLSL = /* glsl */`
 const DETAIL = {
   buildings: { amp: 1.0, bump: 0.012, grime: 1.0 },
   vehicles: { amp: 0.45, bump: 0.004, grime: 0.6 },
-  spectators: { amp: 0.18, bump: 0.0, grime: 0.0 },
-  spectators_lo: { amp: 0.18, bump: 0.0, grime: 0.0 },
+  // form: randen die van de kijker wegdraaien worden donkerder (ronde armen,
+  // benen en hoofden i.p.v. vlakke kleurvlakken); bump: fijne stofstructuur.
+  // weave: fijne weefselstructuur dichtbij (een tegelende normal map, uit
+  // drie richtingen geprojecteerd omdat de modellen geen UV's hebben).
+  spectators: { amp: 0.12, bump: 0.0, grime: 0.0, form: 0.5, weave: 0.55 },
+  spectators_lo: { amp: 0.12, bump: 0.0, grime: 0.0, form: 0.5, weave: 0.4 },
   props: { amp: 0.25, bump: 0.002, grime: 0.3 },
   arches: { amp: 0.2, bump: 0.0, grime: 0.2 },
 };
@@ -49,18 +54,21 @@ function addDetail(mat, cfg) {
   if (mat.userData.detail || mat.alphaTest > 0 || mat.transparent) return;
   // Getextureerde materialen hebben hun eigen structuur: alleen nog wat
   // grootschalige variatie en vuil, geen extra korrel of bobbels.
-  if (mat.map) cfg = { amp: cfg.amp * 0.3, bump: 0, grime: cfg.grime * 0.3 }; // vuil zit al in de vertexkleur
+  if (mat.map) cfg = { amp: cfg.amp * 0.3, bump: 0, grime: cfg.grime * 0.3, form: cfg.form, weave: cfg.weave }; // vuil zit al in de vertexkleur
   mat.userData.detail = true;
   mat.onBeforeCompile = (sh) => {
     cloudShadowHook(sh);
     sh.uniforms.uAmp = { value: cfg.amp };
     sh.uniforms.uBump = { value: cfg.bump };
     sh.uniforms.uGrime = { value: cfg.grime };
+    sh.uniforms.uForm = { value: cfg.form ?? 0 };
+    sh.uniforms.uWeave = { value: cfg.weave ?? 0 };
+    sh.uniforms.tWeave = { value: cfg.weave ? fabricNormalTexture(1, 1) : null };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vDW; varying float vDLY;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDLY = transformed.y;\nvDW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDW; varying float vDLY;\nuniform float uAmp, uBump, uGrime;' + NOISE_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDW; varying float vDLY;\nuniform float uAmp, uBump, uGrime, uForm, uWeave;\nuniform sampler2D tWeave;' + NOISE_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float dDist = length(vViewPosition);
         float dFade = 1.0 - smoothstep(25.0, 110.0, dDist);
@@ -69,6 +77,9 @@ function addDetail(mat, cfg) {
         float dn3 = dNoise(vDW * 0.37);
         float dVar = ((dn1 - 0.5) * 0.12 * dFade + (dn2 - 0.5) * 0.14 + (dn3 - 0.5) * 0.12) * uAmp;
         diffuseColor.rgb *= 1.0 + dVar;
+        // vormschaduw (zoals bij de renners): warm naar de rand
+        float dNv = clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.52, 0.5), pow(1.0 - dNv, 1.6) * uForm);
         // vuil en vocht onderaan: tot ~1 m boven de voet donkerder
         diffuseColor.rgb *= mix(1.0 - 0.22 * uGrime * (0.7 + 0.6 * dn2), 1.0, smoothstep(0.35, 1.3, vDLY));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -82,9 +93,24 @@ function addDetail(mat, cfg) {
           float det = dot(sx, r1);
           vec3 grad = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2);
           normal = normalize(abs(det) * normal - grad);
+        }
+        if (uWeave > 0.0) {
+          // weefsel: alleen dichtbij (verderop zou het flikkeren)
+          float wFade = uWeave * (1.0 - smoothstep(5.0, 16.0, dDist));
+          if (wFade > 0.001) {
+            vec3 wn = normalize(inverseTransformDirection(normal, viewMatrix));
+            vec3 wp = vDW * 24.0;
+            vec2 tx = texture2D(tWeave, wp.zy).xy * 2.0 - 1.0;
+            vec2 ty = texture2D(tWeave, wp.xz).xy * 2.0 - 1.0;
+            vec2 tz = texture2D(tWeave, wp.xy).xy * 2.0 - 1.0;
+            vec3 bw = pow(abs(wn), vec3(4.0));
+            bw /= bw.x + bw.y + bw.z;
+            wn = normalize(wn + wFade * (vec3(0.0, tx.y, tx.x) * bw.x + vec3(ty.x, 0.0, ty.y) * bw.y + vec3(tz.x, tz.y, 0.0) * bw.z));
+            normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+          }
         }`);
   };
-  mat.customProgramCacheKey = () => 'decor-detail-' + cfg.amp + '-' + cfg.grime;
+  mat.customProgramCacheKey = () => 'decor-detail-' + cfg.amp + '-' + cfg.grime + '-' + (cfg.form ?? 0) + '-' + cfg.bump + '-' + (cfg.weave ?? 0);
 }
 
 // Wind voor beplanting: hoe hoger boven de stamvoet en hoe verder van de

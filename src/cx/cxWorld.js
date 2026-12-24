@@ -637,7 +637,11 @@ export class CxWorld {
   buildCrowd() {
     const t = this.track, R = this.rand;
     // telefoon: zes modellen i.p.v. twintig (elk model = drie draw calls per tegel)
-    const specs = this.lite ? decorTemplates('spectators_lo').filter((_, i) => i % 3 === 0).slice(0, 6) : decorTemplates('spectators_lo');
+    // De voorste rij staat op een paar meter van de camera: daar de
+    // gedetailleerde modellen (rond i.p.v. hoekig); verre tegels staan toch uit.
+    const hi = decorTemplates('spectators');
+    const specs = this.lite ? decorTemplates('spectators_lo').filter((_, i) => i % 3 === 0).slice(0, 6)
+      : hi.length ? hi : decorTemplates('spectators_lo');
     const front = new Map(); // tegel → plaatsingen
     const back = []; // {x, y, z, rot, scale, jacket, skin, up, hat}
     const p = {}, c = {};

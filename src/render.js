@@ -357,6 +357,7 @@ export class PostFX {
         this.grade.uniforms.sunUv.value.copy(uv);
       }
     }
+    amt *= this.sunFxMax ?? 1; // de veldrit dempt de bundels (publiek vlak langs de baan)
     this.shafts.enabled = amt > 0;
     this.grade.uniforms.sunFx.value = amt;
   }
