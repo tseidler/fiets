@@ -7,7 +7,7 @@ import { Terrain } from './terrain.js';
 import { RNG } from './rng.js';
 import { Environment, pickAmbiance } from './environment.js';
 import { buildRig } from './models.js';
-import { poseRider } from './peloton.js';
+import { poseRider, groundRider } from './peloton.js';
 import { CHARACTERS, BOTS, BIKES, bikeById } from './data.js';
 
 const SPEED = 10; // m/s (36 km/u): rustig genoeg om het decor te zien
@@ -64,6 +64,7 @@ export class TitleScene {
       r.rig.position.set(t.curveAt(r.z) + x, t.heightAt(r.z), r.z);
       poseRider(r.rig, t, r, dt);
       r.rig.userData.animate(dt, { phase: r.phase, speed: SPEED });
+      groundRider(r.rig, t, r.z);
     }
 
     // Camera op de linker wegrand, een paar meter achter de groep, kijkt

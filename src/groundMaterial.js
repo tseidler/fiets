@@ -4,6 +4,7 @@
 // ruistextuur die de herhaling van de tegels breekt.
 import * as THREE from 'three';
 import { cloudShadowHook } from './cloudShadow.js';
+import { wet } from './rainfall.js';
 
 const loader = new THREE.TextureLoader();
 const cache = new Map();
@@ -111,7 +112,7 @@ export function roadMaterial() {
     normalScale: new THREE.Vector2(0.9, 0.9),
     roughness: 1,
   });
-  const uni = { tMacro: { value: tex('blad_ruis_albedo.jpg', false) } };
+  const uni = { tMacro: { value: tex('blad_ruis_albedo.jpg', false) }, uWet: wet };
   mat.onBeforeCompile = (sh) => {
     cloudShadowHook(sh);
     Object.assign(sh.uniforms, uni);
@@ -122,6 +123,7 @@ export function roadMaterial() {
       .replace('#include <common>', `#include <common>
         varying vec2 vRoadUv;
         uniform sampler2D tMacro;
+        uniform float uWet;
         varying float vRoadW;
         float paintMask(float d, float halfW) { float aa = fwidth(d) * 1.2; return 1.0 - smoothstep(halfW - aa, halfW + aa, d); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -141,10 +143,18 @@ export function roadMaterial() {
         // middenstreep alleen op wegen van 6 m en breder (smalle weggetjes niet)
         float dash = paintMask(abs(xm - uRoadW * 0.5), 0.08) * step(mod(zm, 13.0), 3.0) * step(6.0, uRoadW);
         float paint = clamp(edge + dash, 0.0, 1.0) * smoothstep(0.18, 0.42, wear);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.86, 0.82), paint);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.86, 0.82), paint);
+        // Natte weg: donkerder asfalt, en plassen waar het wegdek laag ligt
+        // (grove ruis, het meest in de bandensporen en langs de rand).
+        float pud = uWet * smoothstep(0.5, 0.66, texture2D(tMacro, vec2(xm * 0.07 + 0.3, zm * 0.035)).g
+          + 0.07 * track + 0.1 * smoothstep(1.2, 0.3, min(xm, uRoadW - xm)));
+        diffuseColor.rgb *= 1.0 - uWet * (0.36 + 0.2 * pud);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.55, paint * 0.8);
-        roughnessFactor *= 1.0 - 0.12 * track;`);
+        roughnessFactor *= 1.0 - 0.12 * track;
+        roughnessFactor = mix(roughnessFactor, mix(0.3, 0.04, pud), uWet * (0.75 + 0.25 * pud));`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, nonPerturbedNormal, pud * 0.92)); // plas = spiegelglad`);
   };
   mat.customProgramCacheKey = () => 'road-asfalt-w';
   return mat;

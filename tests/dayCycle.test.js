@@ -35,3 +35,11 @@ test('onbekende ambiance: licht staat stil', () => {
   const amb = { ...AVOND, id: 'vreemd' };
   assert.deepEqual(dayState(amb, 0), dayState(amb, 1));
 });
+
+test('regen: donker en heiig, de bui trekt weg (lichter, minder nevel)', () => {
+  const REGEN = { id: 'regen', rain: 1, sun: 0xdfe5ec, sunI: 0.62, sunPos: [15, 52, -10], hemiSky: 0xc4ccd6, hemiGnd: 0x4c5f44, hemiI: 1.2, haze: 0.004 };
+  const a = dayState(REGEN, 0), b = dayState(REGEN, 1);
+  assert.equal(a.turbidity, SKY.regen.turbidity);
+  assert.ok(b.sunI > a.sunI && b.haze < a.haze);
+  assert.ok(a.cloudShade < 0.15, 'onder een dicht wolkendek nauwelijks wolkenschaduw');
+});

@@ -80,3 +80,16 @@ test('sneeuw: gladder (minder bochtsnelheid) en zwaarder dan zonder sneeuw', () 
   }
   assert.ok(snow.cornerSpeed(2073, 2, 6.5) < t.cornerSpeed(2073, 2, 6.5));
 });
+
+test('balken: twee planken op recht, vlak gras, weg van brug, kuil en start', () => {
+  assert.equal(t.planks.length, 2);
+  assert.ok(t.planks[1] - t.planks[0] > 4 && t.planks[1] - t.planks[0] < 9);
+  for (const s of t.planks) {
+    const k = t.idx(s);
+    assert.equal(t.S[k], 1, 'gras');
+    assert.ok(!t.onBridge(s) && t.bridgeDist(s) >= 30, 'niet bij de brug');
+    assert.ok(Math.abs(t.K[k]) < 0.02, `recht (κ=${t.K[k]})`);
+    assert.ok(Math.abs(t.G[k]) < 0.05, `vlak (helling ${t.G[k]})`);
+    assert.ok(t.sample(s).width >= 5, 'volle breedte');
+  }
+});

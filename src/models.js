@@ -449,6 +449,48 @@ function solveLegIK(leg, ik, ty, tz) {
 const _sq = new THREE.Quaternion();
 const _sv = new THREE.Vector3();
 
+// Contactschaduw: een zachte donkere vlek op de grond onder fiets en renner,
+// zodat ze op de weg staan i.p.v. erboven te zweven (ook in de schaduw en op
+// de telefoon, waar alleen de eigen renner een echte schaduw werpt). Eén
+// gedeelde textuur en geometrie; per rig een eigen materiaal (vervaagt bij
+// een sprong).
+let blobTex = null, blobGeo = null;
+function contactBlob() {
+  if (!blobTex) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 128;
+    const g = c.getContext('2d');
+    // langgerekte vlek, het donkerst onder de wielen en de trapas
+    // [midden y, straal langs de fiets, breedte-factor, dekking]: een brede
+    // zachte vlek, en smalle donkere kernen onder de wielen en de trapas
+    for (const [cy, r, sx, a] of [[64, 62, 0.5, 0.4], [28, 24, 0.3, 0.55], [100, 24, 0.3, 0.55], [64, 30, 0.32, 0.4]]) {
+      g.save();
+      g.translate(32, cy);
+      g.scale(sx, 1);
+      const grd = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      grd.addColorStop(0, `rgba(0,0,0,${a})`);
+      grd.addColorStop(0.55, `rgba(0,0,0,${a * 0.45})`);
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd;
+      g.fillRect(-110, -r, 220, r * 2);
+      g.restore();
+    }
+    blobTex = new THREE.CanvasTexture(c);
+    blobTex.userData.shared = true;
+    blobGeo = new THREE.PlaneGeometry(1.15, 2.5).rotateX(-Math.PI / 2);
+  }
+  const m = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({
+    map: blobTex, color: 0x000000, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  }));
+  m.userData.shared = true; // gedeelde geometrie (disposeObject)
+  m.userData.noShadow = true;
+  m.renderOrder = 2;
+  return m;
+}
+const _gq = new THREE.Quaternion(), _ge = new THREE.Euler(0, 0, 0, 'YXZ'), _gv = new THREE.Vector3();
+
 // Renner + fiets als één rig, met animate(dt, {phase, speed, steer}); steer =
 // stuurhoek in rad, + = naar links (+x).
 // Alles hangt strikt onder deze group (crash-animatie roteert de hele rig).
@@ -464,6 +506,22 @@ export function buildRig(char, bike) {
   g.traverse((o) => {
     if (o.isMesh) o.castShadow = !o.userData.noShadow;
   });
+  // Contactschaduw: hangt onder de rig, maar ligt altijd plat op de grond.
+  // ground(groundY, yaw, pitch): hoogte van de grond onder de rig en de
+  // richting/helling van de weg daar; elke frame na het plaatsen aanroepen.
+  const blob = contactBlob();
+  blob.visible = false; // pas zichtbaar als iemand ground() aanroept
+  g.add(blob);
+  g.userData.ground = (groundY, yaw, pitch) => {
+    blob.visible = true;
+    _gq.copy(g.quaternion).invert();
+    const lift = Math.max(0, g.position.y - groundY);
+    blob.position.copy(_gv.set(0, 0.03 - lift, 0).applyQuaternion(_gq));
+    blob.quaternion.setFromEuler(_ge.set(pitch, yaw, 0)).premultiply(_gq);
+    const k = Math.max(0, 1 - lift / 1.6);
+    blob.material.opacity = k;
+    blob.scale.setScalar(1 + (1 - k) * 0.5);
+  };
   const { wheelF, wheelB, crank, pedals, anchors, steer: steerPivot } = b.userData;
   const arms = steerPivot && anchors?.steer ? r.userData.arms : null;
   const axisP = arms ? new THREE.Vector3().fromArray(anchors.steer.p) : null;

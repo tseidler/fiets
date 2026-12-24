@@ -14,6 +14,7 @@ export const SKY = {
   ochtend: { turbidity: 6.5, rayleigh: 1.6, mie: 0.006, mieG: 0.86, gain: 1.0, sat: 1.0, contrast: 1.04, tint: [1.03, 1.0, 0.95] },
   avond: { turbidity: 7.5, rayleigh: 2.4, mie: 0.008, mieG: 0.9, gain: 1.0, sat: 1.08, contrast: 1.06, tint: [1.06, 0.99, 0.9] },
   grijs: { turbidity: 18, rayleigh: 0.6, mie: 0.02, mieG: 0.7, gain: 0.9, sat: 0.85, contrast: 1.0, tint: [0.98, 1.0, 1.02] },
+  regen: { turbidity: 20, rayleigh: 0.45, mie: 0.03, mieG: 0.7, gain: 0.82, sat: 0.8, contrast: 1.02, tint: [0.96, 1.0, 1.04] },
   // Veldrit in de sneeuw (cx/): lage winterzon door een dunne nevel, koel.
   winter: { turbidity: 9, rayleigh: 1.1, mie: 0.011, mieG: 0.84, gain: 0.95, sat: 0.92, contrast: 1.04, tint: [0.97, 1.0, 1.05] },
 };
@@ -25,6 +26,7 @@ const CLOUDS = {
   avond: { cloudTint: 0xffd2b0, cloudShade: 0.4 },
   grijs: { cloudTint: 0xd5dbe2, cloudShade: 0.12 },
   winter: { cloudTint: 0xf2f4f8, cloudShade: 0.3 },
+  regen: { cloudTint: 0xaab2bc, cloudShade: 0.08 },
 };
 
 // Afwijkingen van de ambiance aan het begin (start) en aan het eind (end)
@@ -53,6 +55,10 @@ const DRIFT = {
   // Bewolkt: het klaart een beetje op.
   grijs: {
     end: { sunPos: [8, 44, 6], sunI: 1.25, turbidity: 11, rayleigh: 0.9, gain: 0.95, sat: 0.95, cloudTint: 0xe4e8ee, cloudShade: 0.3 },
+  },
+  // Regen: de bui trekt langzaam weg, het wordt iets lichter.
+  regen: {
+    end: { sunI: 0.9, haze: 0.003, gain: 0.9, sat: 0.88, cloudTint: 0xc2c9d2, cloudShade: 0.15 },
   },
   // Winterse veldrit: de zon zakt en kleurt warmer.
   winter: {

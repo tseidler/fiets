@@ -11,6 +11,7 @@
 // (+ = links); het gekozen vermogen zet de besturing op engine.target.
 import { buildRig } from '../models.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy } from '../physics.js';
+import { PLANK_H } from './track.js';
 
 export const GRAVITY = 22;
 const PEDAL_STROKE = 0.28;
@@ -29,7 +30,7 @@ export const CRASH_T = 1.6;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class CxRider {
-  // events(type, data): 'foot' | 'crash' (why) | 'lap' (tijd) | 'land' | 'brake'
+  // events(type, data): 'foot' | 'crash' (why) | 'lap' (tijd) | 'land' | 'brake' | 'plank' (eroverheen)
   constructor(track, char, bike, s, x, events = () => {}) {
     this.track = track;
     this.char = char;
@@ -189,6 +190,7 @@ export class CxRider {
     if (Math.abs(this.x) > lim) this.x = Math.sign(this.x) * lim;
 
     // Vooruit langs de ronde; hoogte volgt de baan, of de sprong.
+    const s0 = this.s;
     this.s += this.speed * dt;
     const hNew = t.sample(this.s, this._w).h;
     if (!this.grounded) {
@@ -205,6 +207,24 @@ export class CxRider {
       this.y = hNew;
     }
     this.maxSpeed = Math.max(this.maxSpeed, this.speed);
+
+    // Balken: wie er niet overheen springt, valt (en ligt er daarna voorbij).
+    // Elke plank telt één keer per ronde (ook als contact je terugzet).
+    for (let i = 0; i < t.planks.length; i++) {
+      const ps = t.planks[i];
+      if (s0 >= ps || this.s < ps) continue;
+      const key = this.lap * 8 + i;
+      if (key === this._plank) continue;
+      this._plank = key;
+      if (this.invuln <= 0 && this.y - hNew < PLANK_H - 0.06) {
+        this.y = hNew;
+        this.vy = 0;
+        this.grounded = true;
+        this.crash('HIT THE PLANKS !');
+        return p;
+      }
+      this.events('plank');
+    }
 
     // Streep over: ronde klaar.
     if (this.s >= t.L) {
@@ -239,5 +259,7 @@ export class CxRider {
     this.rig.position.set(this._w.x, this.y, this._w.z);
     this.pedalPhase += (this.pedalTarget - this.pedalPhase) * Math.min(1, dt * 9);
     this.rig.userData.animate(dt, { phase: this.pedalPhase, speed: this.speed, steer: this.steerA });
+    const p = this.track.sample(this.s, this._p);
+    this.rig.userData.ground(p.h, p.yaw, -Math.atan(p.grade));
   }
 }

@@ -10,10 +10,12 @@ import { RNG } from './rng.js';
 import { buildRig } from './models.js';
 import { PU_DEFS } from './powerups.js';
 import { DustFX } from './fx.js';
-import { Peloton, poseRider, ROLL_SPEED } from './peloton.js';
+import { Peloton, poseRider, groundRider, ROLL_SPEED } from './peloton.js';
 import { sfx } from './audio.js';
+import { RideAudio } from './rideAudio.js';
+import { CrowdAudio } from './cx/crowdAudio.js';
 import { FirstPersonCam, FP_FOV } from './fpCam.js';
-import { touch, IS_MOBILE, fitFov } from './touch.js';
+import { touch, IS_MOBILE, fitFov, standingsWindow } from './touch.js';
 
 const GRAVITY = 22;
 const PEDAL_STROKE = 0.28; // s per halve crankomwenteling bij referentiesnelheid
@@ -82,6 +84,13 @@ export class Race {
     this.world = this.env.world;
     this.post = this.env.post;
     this.dust = new DustFX(this.scene);
+    // Regen: opspattend water achter de wielen van iedereen in de buurt.
+    this.wet = this.ambiance.rain ? 1 : 0;
+    this.spray = this.wet ? new DustFX(this.scene, IS_MOBILE ? 30 : 90, 0xd3dae2, 0.3) : null;
+    // Geluid: rijwind, banden, freewheel, schakelen (rideAudio.js) en het
+    // publiek langs de weg (zelfde synth als de veldrit).
+    this.rideAudio = new RideAudio(sfx);
+    this.crowd = new CrowdAudio(sfx);
     this.world.grass.setVisible(this.post.quality === 'hoog');
     this.rig = buildRig(char, bike);
     // Voertuig-conventie: eerst yaw (bocht), dan pitch (helling), dan roll
@@ -185,7 +194,12 @@ export class Race {
     if (e.repeat) return;
 
     if (e.code === 'Escape') { this.cb.onQuit(); return; }
-    if (e.code === 'KeyP') { this.paused = !this.paused; this.toast(this.paused ? 'PAUSED' : 'Resume!', 900); return; }
+    if (e.code === 'KeyP') {
+      this.paused = !this.paused;
+      this.updateSound(0);
+      this.toast(this.paused ? 'PAUSED' : 'Resume!', 900);
+      return;
+    }
     if (e.code === 'KeyQ') {
       const q = this.post.toggleQuality();
       this.world.grass.setVisible(q === 'hoog');
@@ -316,6 +330,7 @@ export class Race {
     this.vx = 0;
     this.shake = 1;
     sfx.crash();
+    this.crowd.ooh(0.3 + 0.6 * this.crowdLevel());
     this.hud.flash.classList.add('on');
     setTimeout(() => this.hud.flash.classList.remove('on'), 350);
     this.toast(this.hearts > 0 ? 'CHUTE !' : 'CHUTE FINALE !', 1500);
@@ -338,6 +353,7 @@ export class Race {
         c.classList.add('hidden');
         this.phase = 'riding';
         if (this.stage) this.toast(`ÉTAPE : ${this.stage.name}`, 2600);
+        else if (this.wet) this.toast('WET ROADS — brake early', 2200);
       }
       // Rollende start: in formatie mee met het peloton (peloton.js), de
       // koers gaat pas bij ALLEZ los. Na de overgang rijdt het blok hieronder.
@@ -394,12 +410,13 @@ export class Race {
       const slope = this.terrain.slopeAt(this.z);
       // In de lucht geen aandrijving en geen helling, alleen weerstand.
       // Achter een andere renner: minder luchtweerstand.
-      this.draft = this.peloton.draftFor(this, this);
+      this.draft = this.peloton.draftFor(this, this, zn.cross);
       // Kasseien (vorige frame bepaald): hogere rolweerstand, zie physics.js.
       this.speed = this.grounded
         ? stepSpeed(this.spec, P, this.speed, slope, dt, zn.fx.drag || 1, this.draft, this.onPave ? this.spec.paveRoll : 1)
         : stepSpeed(this.spec, 0, this.speed, 0, dt, zn.fx.drag || 1, this.draft);
-      if (braking) this.speed = Math.max(0, this.speed - BRAKE_DECEL * dt);
+      // Natte weg: de remmen pakken minder.
+      if (braking) this.speed = Math.max(0, this.speed - BRAKE_DECEL * (1 - 0.3 * this.wet) * dt);
       if (!braking && pedalW > 15 && this.speed > 0.5) {
         const cadence = 0.55 + 0.65 * Math.min(1.25, this.speed / REF_SPEED);
         this.pedalTarget += (Math.PI / PEDAL_STROKE) * cadence * dt;
@@ -424,9 +441,15 @@ export class Race {
       if (zn !== this.curZone) {
         this.curZone = zn;
         const zd = ZONES[zn.type];
+        if (zn.cross) {
+          // wind naar links (+x) = beschutting links-achter je voorganger
+          this.toast(zn.cross > 0 ? 'CROSSWIND ! ◀ shelter LEFT of the wheel' : 'CROSSWIND ! shelter RIGHT of the wheel ▶', 2800);
+          sfx.fanfare();
+        }
         if (zd.toast) {
           this.toast(zd.toast);
           sfx.fanfare();
+          if (zn.type === 'publiek') this.crowd.cheer(0.7);
         }
       }
       // Kasseien: schudden en stof (de vertraging zit in de rolweerstand).
@@ -575,6 +598,7 @@ export class Race {
     const curveHere = this.terrain.curveAt(this.z);
     this.rig.position.set(curveHere + this.x, this.y, this.z);
     this.rig.userData.animate(dt, { phase: this.pedalPhase, speed: this.speed, steer: this.steerA ?? 0 });
+    groundRider(this.rig, this.terrain, this.z);
 
     // Camera volgt met lichte vertraging en snelheids-FOV; volgt h(z) én de
     // bochtige wegas x(z) zodat je over toppen en door bochten blijft kijken.
@@ -631,6 +655,8 @@ export class Race {
     this.world.update(this.z, dt, this.time);
     this.post.tick(this.rawDt ?? dt);
     this.dust.update(dt);
+    if (this.spray) this.updateSpray(dt);
+    this.updateSound(dt);
 
     // HUD — in etappe-modus telt de teller in "echte" kilometers naar de finish
     this.hud.speed.textContent = String(Math.round(this.speed * 3.6));
@@ -652,6 +678,41 @@ export class Race {
       this._fxStr = fx;
       this.hud.itemFx.textContent = fx;
     }
+  }
+
+  // Hoeveel publiek er hier langs de weg staat (0..1): de muur van fans, de
+  // cols en de laatste honderden meters.
+  crowdLevel() {
+    const zn = this.world.course.zoneAt(this.z);
+    let lvl = zn.type === 'publiek' ? 0.9 : this.terrain.slopeAt(this.z) > 0.04 ? 0.45 : 0;
+    if (this.stage) lvl = Math.max(lvl, 1 - (this.stage.length - this.z) / 350);
+    return Math.max(0, Math.min(1, lvl));
+  }
+
+  updateSound(dt) {
+    const riding = this.phase === 'riding' && !this.crashed;
+    this.rideAudio.update(dt, {
+      speed: this.speed, pedaling: !riding || (!this.braking && this.engine.power > 15), grounded: this.grounded,
+      draft: this.draft, pave: this.onPave, wet: this.wet, rain: this.env.atmo.rain, muted: this.paused || this.crashed,
+    });
+    const lvl = this.crowdLevel();
+    // sprint naar de streep: applaus zwelt aan
+    const toFinish = this.stage ? this.stage.length - this.z : Infinity;
+    this.crowd.update(dt, lvl, lvl > 0.5 ? 0.1 + Math.max(0, 0.6 * (1 - toFinish / 250)) : 0, this.paused || lvl < 0.03);
+  }
+
+  // Opspattend water achter het achterwiel van de speler en van de renners
+  // in de buurt (verder weg zie je het niet).
+  updateSpray(dt) {
+    const t = this.terrain;
+    const one = (r) => {
+      if (!r.grounded || r.crashed || r.speed < 4) return;
+      const z = r.z - 0.75;
+      this.spray.spray(dt, 6 + r.speed * 1.6, t.curveAt(z) + r.x, t.heightAt(z) + 0.12, z);
+    };
+    one(this);
+    for (const b of this.peloton.bots) if (Math.abs(b.z - this.z) < 30) one(b);
+    this.spray.update(dt);
   }
 
   // Watts (werkelijk getrapt, incl. turbo) en stamina; alleen bij verandering
@@ -692,7 +753,9 @@ export class Race {
   updateStandings() {
     const rows = this.peloton.standings(this);
     let html = '';
+    const show = standingsWindow(rows.length, rows.findIndex((r) => r.isPlayer));
     rows.forEach((r, i) => {
+      if (show && !show.includes(i)) return;
       const gap = r.isPlayer ? '' : `${r.z >= this.z ? '+' : '−'}${Math.round(Math.abs(r.z - this.z))} m`;
       html += `<div class="st-row${r.isPlayer ? ' me' : ''}"><b>${i + 1}</b><span>${r.name}</span><i>${gap}</i></div>`;
     });
@@ -704,6 +767,9 @@ export class Race {
 
   finish(won = false) {
     this.frozen = true;
+    this.rideAudio.update(0, { speed: 0, muted: true });
+    if (won) this.crowd.finale();
+    else this.crowd.update(0, 0, 0, true);
     this.hud.root.classList.add('hidden');
     this.hud.toast.classList.add('hidden');
     const rows = this.peloton.standings(this);
@@ -738,6 +804,7 @@ export class Race {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.post.resize();
+    this.env.atmo.rainfall?.resize();
   }
 
   dispose() {
@@ -748,6 +815,8 @@ export class Race {
     this.hud.root.classList.add('hidden');
     this.hud.countdown.classList.add('hidden');
     this.hud.toast.classList.add('hidden');
+    this.rideAudio.dispose();
+    this.crowd.dispose();
     this.env.dispose();
   }
 }

@@ -11,12 +11,16 @@
 //             het wiel (uit de wind) zolang hij dat tempo kan houden; rijdt
 //             die voorganger te traag, dan gaat hij erlangs;
 //   tempo   — anders z'n eigen tempo rond het basiswattage.
+// Daarbij: wie lang op kop van een groepje rijdt, lost af (opzij, inhouden,
+// achteraan weer aansluiten); in zijwind rijdt hij schuin achter zijn
+// voorganger (waaier); in de laatste 1,5 km trekt de kop het tempo op voor
+// de sprinters (trein).
 // Ruimte: hij stuurt nooit een renner in die naast hem rijdt (keepClear);
 // past hij nergens meer tussen, dan houdt hij in en schuift erachter aan.
 // De eerste seconden na de start blijft iedereen in zijn eigen baan.
 // Obstakels: sturen naar het gat als dat op tijd lukt, anders springen. Een
 // klein deel ziet hij te laat (MISS) en dan valt hij, net als de speler.
-import { powerFor, jumpVy } from './physics.js';
+import { powerFor, jumpVy, CROSS_SHIFT } from './physics.js';
 
 const LOOK = 30; // m vooruit kijken naar een voorganger
 const FOLLOW_GAP = 2.2; // m hart-op-hart achter de voorganger (fiets ≈ 1.7 m)
@@ -28,6 +32,15 @@ export const HOME_T = 9; // s na de start waarin hij van zijn startbaan naar zij
 const EDGE = 0.2; // zoveel blijft hij van de wegrand (ctx.roadHalf = halve wegbreedte)
 export const BOT_STEER = 4.2; // m/s zijwaarts, zoals de speler
 const MISS = 0.035;
+// Kopwerk: wie zo lang op kop van een groepje rijdt, gaat opzij en laat zich
+// SWING_T s uitzakken; de volgende neemt over. Rouleurs doen langere beurten.
+const PULL_T = { rouleur: [16, 26], allround: [11, 18], klimmer: [9, 15], sprinter: [6, 10] };
+const SWING_T = 4.5;
+const SWING_SIDE = 1.5; // m opzij tijdens het uitzakken
+// Sprinttrein: in de laatste TRAIN_AT m trekt wie op kop rijdt (geen
+// sprinter) het tempo op; de sprinters blijven in het wiel tot hun sprint.
+const TRAIN_AT = 1500;
+const WIND_GAP = 2.0; // m achter de voorganger in de waaier (hij rijdt er schuin achter)
 const GRAVITY = 22; // zelfde als game.js
 // Aanvalskans per seconde, per stijl; klimmers vooral bergop.
 const ATTACK_RATE = { klimmer: 0.004, rouleur: 0.012, allround: 0.008, sprinter: 0.002 };
@@ -118,12 +131,17 @@ export function newBrain(style, rng) {
     home: null, // startbaan (x); peloton.js zet hem
     homeT: 0, // s dat hij die nog aanhoudt
     sprintAt: (style === 'sprinter' ? 380 : 260) + rng.range(-60, 60),
+    pullT: 0, // s op kop met iemand in het wiel
+    pullMax: rng.range(...(PULL_T[style] ?? PULL_T.allround)),
+    swingT: 0, // s dat hij zich nog laat uitzakken
+    swingSide: 1,
+    swingX: 0, // waar hij dan heen stuurt
     miss: new WeakMap(), // obstakel → ziet hij te laat?
   };
 }
 
 // me: {z, x, speed, draft, jumpMod, spec, engine}; ctx: {slope, toFinish, riders,
-// obstacles, roadHalf, rollMul (kasseien)}. Riders zijn alle renners (incl. speler en me zelf) met
+// obstacles, roadHalf, rollMul (kasseien), cross (zijwind −1..1), drag (zone)}. Riders zijn alle renners (incl. speler en me zelf) met
 // {z, x, speed, crashed}. Geeft {tx, jump, brake} terug en zet de doelwattage.
 export function decide(me, b, ctx, dt) {
   const { spec, engine } = me;
@@ -139,6 +157,7 @@ export function decide(me, b, ctx, dt) {
     if (o === me || o.crashed) continue;
     const dz = o.z - me.z;
     if (dz <= 1 || dz >= LOOK) continue;
+    if (o.brain && o.brain.swingT > 0) continue; // laat zich uitzakken: geen wiel om te volgen
     const cost = dz + 3 * Math.abs(o.x - me.x);
     if (cost < leadCost) { lead = o; leadCost = cost; }
   }
@@ -159,10 +178,39 @@ export function decide(me, b, ctx, dt) {
   const settling = b.homeT > HOME_T * 0.5; // eerste helft: nog niet van baan wisselen om te volgen
   let tx = Math.max(-lim + 0.4, Math.min(lim - 0.4, lane));
   let brake = 0; // m/s² extra vertraging (alleen bij aansluiten)
+  const cross = ctx.cross ?? 0;
+  const finale = ctx.toFinish < TRAIN_AT;
+  // Kopwerk tellen: op kop (niemand binnen 5 m vóór hem) met iemand in het wiel.
+  if (b.swingT > 0) b.swingT -= dt;
+  const onFront = !lead || lead.z - me.z > 5;
+  let wheel = false;
+  if (onFront) {
+    for (const o of ctx.riders) {
+      if (o === me || o.crashed) continue;
+      const d = me.z - o.z;
+      if (d > 1 && d < 4.5 && Math.abs(o.x - me.x) < 1.6) { wheel = true; break; }
+    }
+  }
+  b.pullT = onFront && wheel ? b.pullT + dt : Math.max(0, b.pullT - dt * 3);
+  if (b.pullT > b.pullMax && !finale && !(b.homeT > 0)) {
+    b.pullT = 0;
+    b.pullMax = b.rng.range(...(PULL_T[b.style] ?? PULL_T.allround));
+    b.swingT = SWING_T;
+    // opzij waar ruimte is; in zijwind de wind in (de waaier schuift op)
+    b.swingSide = cross ? -cross : (me.x > 0 ? -1 : 1);
+    if (Math.abs(me.x + b.swingSide * SWING_SIDE) > lim) b.swingSide = -b.swingSide;
+    b.swingX = clamp(me.x + b.swingSide * SWING_SIDE, -lim, lim);
+  }
   if (ctx.toFinish < b.sprintAt && !engine.exhausted) {
     b.mode = 'sprint';
+    b.swingT = 0;
     P = spec.maxPower;
     if (lead) tx = passX(me, lead, tx); // uit het wiel komen
+  } else if (b.swingT > 0) {
+    // Beurt gedaan: opzij en inhouden tot de rest voorbij is.
+    b.mode = 'aflossen';
+    P = tempoW * 0.7;
+    tx = b.swingX;
   } else if (b.attackT > 0 && tank > 0.3) {
     b.mode = 'aanval';
     P = spec.ftp * 1.35;
@@ -179,7 +227,7 @@ export function decide(me, b, ctx, dt) {
       // remprofiel (√(2·a·gat)), anders schiet hij voorbij; te hard = licht
       // in de remmen.
       const dz = lead.z - me.z;
-      const err = dz - FOLLOW_GAP;
+      const err = dz - (cross ? WIND_GAP : FOLLOW_GAP);
       const vWant = Math.max(0, lead.speed + (err > 0 ? Math.min(3, Math.sqrt(2 * 0.6 * err)) : err * 0.8));
       brake = me.speed > vWant + 0.4 ? Math.min(3, (me.speed - vWant) * 2) : 0;
       const vRef = Math.max(me.speed, 3);
@@ -188,7 +236,7 @@ export function decide(me, b, ctx, dt) {
       // wind zou hij dat met 60% van zijn tempowattage halen): erlangs, als
       // er een vrije baan is. Niet in de eerste seconden na de start: dan
       // komt het hele peloton nog samen op snelheid.
-      const slow = !(b.homeT > 0) && dz < 6 && powerFor(spec, lead.speed, ctx.slope, 1) < tempoW * 0.6;
+      const slow = !(b.homeT > 0) && dz < 6 && powerFor(spec, lead.speed, ctx.slope, 1) * (ctx.drag ?? 1) < tempoW * 0.6;
       const px = slow ? passLane(me, lead, tx, ctx.riders, lim) : null;
       if (px !== null) {
         b.mode = 'passeren';
@@ -199,8 +247,14 @@ export function decide(me, b, ctx, dt) {
         b.mode = 'volgen';
         // Niet tot het gaatje: hoe leger de tank, hoe eerder hij lost.
         P = Math.min(P, spec.ftp * (tank > 0.5 ? 1.6 : tank > 0.25 ? 1.2 : 1.0));
-        if (!settling) tx = lead.x;
+        // In het wiel; in zijwind schuin erachter, aan de beschutte kant
+        // (waaier). Past dat niet meer op de weg, dan zit hij 'op de kant'.
+        if (!settling) tx = lead.x + cross * CROSS_SHIFT * WIND_GAP;
       }
+    } else if (finale && b.style !== 'sprinter' && tank > 0.35) {
+      // Sprinttrein: op kop het tempo opvoeren voor de finale.
+      b.mode = 'trein';
+      P = spec.ftp * 1.22;
     } else {
       b.mode = 'tempo';
       P = tempoW;

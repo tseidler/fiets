@@ -51,6 +51,11 @@ const PIT_R = 64;
 // Dezelfde kuil in wereldcoördinaten (voor het zand in het terrein).
 export const PIT = { x: PIT_C[0], z: -PIT_C[1], r: PIT_R };
 
+// Balken (zie findPlanks).
+export const PLANK_H = 0.4; // m hoog
+const PLANK_GAP = 6; // m tussen de twee planken
+const PLANK_ZONE = 44; // m recht en vlak gras eromheen
+
 // Oprit: lineair met korte, afgeronde overgangen (EASE van de lengte aan
 // elke kant), zodat de steilste helling maar ~1.25× de gemiddelde is.
 const EASE = 0.2;
@@ -167,6 +172,29 @@ export class CxTrack {
       S[k] = this.inPit(k) ? 2 : Math.min(s, L0 - s) < START_LEN ? 0 : 1;
     }
     Object.assign(this, { TX, TZ, YAW, G, K: K2, W, S });
+    this.planks = this.findPlanks();
+  }
+
+  // Balken: twee planken van PLANK_H hoog, PLANK_GAP m uit elkaar, op het
+  // rechtste en vlakste stuk gras van PLANK_ZONE m (niet op de brug, niet in
+  // de kuil, niet op de startstrook). Geeft de afstanden s terug. Je springt
+  // eroverheen (alles is fietsbaar); wie blijft rijden, valt.
+  findPlanks() {
+    const { N, K, G, S, W } = this;
+    const n = Math.round(PLANK_ZONE / this.step);
+    let best = -1, bestScore = Infinity;
+    for (let k = 0; k + n < N; k += 2) {
+      let score = 0;
+      for (let j = 0; j <= n && score < bestScore; j++) {
+        const m = k + j, sm = m * this.step;
+        if (S[m] !== 1 || W[m] < 5 || this.bridgeDist(sm) < 30) { score = Infinity; break; }
+        score = Math.max(score, Math.abs(K[m]) * 6 + Math.abs(G[m]));
+      }
+      if (score < bestScore) { bestScore = score; best = k; }
+    }
+    if (best < 0) return [];
+    const mid = (best + n / 2) * this.step;
+    return [mid - PLANK_GAP / 2, mid + PLANK_GAP / 2];
   }
 
   inPit(k) {

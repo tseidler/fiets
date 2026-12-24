@@ -13,7 +13,7 @@ const CRASH_T = 1.6;
 const PEDAL_STROKE = 0.28;
 const REF_SPEED = 14;
 const CONTACT_DZ = 1.8; // m hart-op-hart: fietsen overlappen
-const CONTACT_DX = 0.62; // m zijwaarts: schouder aan schouder (stuur ≈ 0.45 m)
+const CONTACT_DX = 0.55; // m zijwaarts: sturen (≈ 0.45 m breed) en ellebogen raken elkaar
 const CONTACT_SIDE_DZ = 1.2; // m: alleen zo ver naast elkaar duwen ze elkaar opzij
 const RIDER_HW = 0.3;
 // Rollende start: tijdens het aftellen rijdt het hele peloton al in
@@ -37,6 +37,11 @@ export function poseRider(rig, terrain, r, dt) {
   rig.rotation.z += (lean - rig.rotation.z) * Math.min(1, dt * 6);
   const steer = Math.max(-0.3, Math.min(0.3, 0.6 * r.vx / Math.max(r.speed, 3) + 3 * kappa));
   r.steerA = (r.steerA ?? 0) + (steer - (r.steerA ?? 0)) * Math.min(1, dt * 12);
+}
+
+// Contactschaduw van een rig op het wegdek bij z (zie models.js).
+export function groundRider(rig, terrain, z) {
+  rig.userData.ground(terrain.heightAt(z), Math.atan(terrain.curveSlopeAt(z)), -Math.atan(terrain.slopeAt(z)));
 }
 
 class Bot {
@@ -103,11 +108,13 @@ export class Peloton {
   }
 
   // Luchtweerstandsfactor voor een renner (speler of bot) achter de anderen.
-  draftFor(r, player) {
-    const others = [];
+  // cross: zijwind op die plek (zone.cross), zie physics.js.
+  draftFor(r, player, cross = 0) {
+    const others = this._others ?? (this._others = []);
+    others.length = 0;
     for (const b of this.bots) if (b !== r && !b.crashed) others.push(b);
     if (player && player !== r && !player.crashed) others.push(player);
-    return packDraft(r.z, r.x, others);
+    return packDraft(r.z, r.x, others, cross);
   }
 
   update(dt, player, riding) {
@@ -144,7 +151,8 @@ export class Peloton {
     const t = this.terrain;
     const slope = t.slopeAt(b.z);
     const toFinish = this.stage ? this.stage.length - b.z : Infinity;
-    b.draft = this.draftFor(b, player);
+    const zn = this.world.course.zoneAt(b.z);
+    b.draft = this.draftFor(b, player, zn.cross);
     let act;
     if (b.finished) {
       // Na de streep uitbollen.
@@ -153,11 +161,10 @@ export class Peloton {
     } else {
       act = decide(b, b.brain, {
         slope, toFinish, riders: this.riders, obstacles: this.world.obstacles.active,
-        roadHalf: t.roadWidthAt(b.z) / 2, rollMul: b.onPave ? b.spec.paveRoll : 1,
+        roadHalf: t.roadWidthAt(b.z) / 2, rollMul: b.onPave ? b.spec.paveRoll : 1, cross: zn.cross, drag: zn.fx.drag || 1,
       }, dt);
     }
     const P = b.engine.step(dt, true, b.draft);
-    const zn = this.world.course.zoneAt(b.z);
     // Kasseien (vorige frame bepaald): hogere rolweerstand.
     b.speed = b.grounded
       ? stepSpeed(b.spec, P, b.speed, slope, dt, zn.fx.drag || 1, b.draft, b.onPave ? b.spec.paveRoll : 1)
@@ -263,6 +270,7 @@ export class Peloton {
       poseRider(b.rig, t, b, dt);
     }
     b.rig.userData.animate(dt, { phase: b.pedalPhase, speed: b.speed, steer: b.steerA ?? 0 });
+    groundRider(b.rig, t, b.z);
   }
 
   // Renners die vlak bij de camera rijden verbergen: anders vult een helm

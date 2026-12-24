@@ -12,7 +12,7 @@ import { tex } from '../groundMaterial.js';
 import { decorTemplates, windUniforms, mergeStatic } from '../envModels.js';
 import { buildModelBike } from '../bikeModels.js';
 import { BIKES } from '../data.js';
-import { PIT } from './track.js';
+import { PIT, PLANK_H } from './track.js';
 import { makeFoodTrailer, makeInflatable, makeLedArch, makeGazebo, makeFeatherFlag, makeBikeStand, makeWasher } from './cxProps.js';
 
 const CELL = 1.5; // m rasterafstand van het terrein
@@ -322,6 +322,60 @@ export class CxWorld {
     this.buildForest();
     if (b) this.buildBridge();
     this.buildFinish();
+    this.buildPlanks();
+  }
+
+  // Balken (track.planks): een geschilderde plank over de volle breedte, op
+  // twee korte palen in het lint.
+  buildPlanks() {
+    const t = this.track;
+    if (!t.planks.length) return;
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f2f0e8';
+    g.fillRect(0, 0, 1024, 64);
+    g.fillStyle = '#d8262c';
+    for (let x = -64; x < 1024; x += 128) {
+      g.beginPath();
+      g.moveTo(x, 64);
+      g.lineTo(x + 64, 0);
+      g.lineTo(x + 128, 0);
+      g.lineTo(x + 64, 64);
+      g.fill();
+    }
+    g.fillStyle = '#14161c';
+    g.fillRect(392, 6, 240, 52);
+    g.fillStyle = '#f2f0e8';
+    g.font = 'italic 900 40px "Arial Black", Arial, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('ZONHOVEN', 512, 34, 220);
+    const tx = new THREE.CanvasTexture(c);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    tx.anisotropy = 4;
+    const face = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.75 });
+    const wood = new THREE.MeshStandardMaterial({ color: this.snow ? 0xe9edf2 : 0xcdb893, roughness: 0.9 });
+    const post = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.8 });
+    for (const s of t.planks) {
+      const p = t.sample(s, {});
+      const w = p.width + 0.3;
+      const grp = new THREE.Group();
+      // +z en −z dragen de beschildering, de rest is kaal hout
+      const board = new THREE.Mesh(new THREE.BoxGeometry(w, PLANK_H, 0.05), [wood, wood, wood, wood, face, face]);
+      board.position.y = PLANK_H / 2;
+      grp.add(board);
+      for (const sx of [-1, 1]) {
+        const pm = new THREE.Mesh(new THREE.BoxGeometry(0.09, PLANK_H + 0.12, 0.09), post);
+        pm.position.set(sx * (w / 2 + 0.03), (PLANK_H + 0.12) / 2 - 0.04, 0);
+        grp.add(pm);
+      }
+      grp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      grp.position.set(p.x, p.h, p.z);
+      grp.rotation.y = p.yaw;
+      this.scene.add(grp);
+    }
   }
 
   blocked(x, z, m = 0) {

@@ -828,22 +828,70 @@ def bottle_cage(mb, a, b, t, tube_d, m, bottle_m):
         tube(mb, pts, 0.0028, m, segs=6, per=3)
 
 
-def susp_fork(mb, ax, a2c, legx, rs, rl, mats, lower_m=None):
-    lower_m = lower_m or mats['matte']
+def merge_piece(mb, tmp, coll, **kw):
+    """Remesht tmp tot één naadloos stuk (finish_frame) en voegt het toe aan
+    mb. Het materiaal van tmp moet het eerste materiaal van mb zijn."""
+    o = finish_frame(tmp, coll, **kw)
+    mb.bm.from_mesh(o.data)
+    me = o.data
+    bpy.data.objects.remove(o)
+    bpy.data.meshes.remove(me)
+
+
+def susp_fork(mb, coll, ax, tc, legx, rs, rl, mats, t_ht, ht_w, ht_d):
+    """Verende voorvork. Onderpoten met brug zijn één gegoten stuk; de kroon
+    (tc = hoogte op de stuuras) loopt als schouders van de binnenpoten omhoog
+    naar het midden en gaat daar met de doorsnede (ht_w, ht_d) over in de
+    onderkant van het balhoofd (t_ht). mb krijgt 'matte' als eerste materiaal."""
+    mat = mats['matte']
+    assert mb.mi(mat) == 0
+    nref = V(0, ax.n[0], ax.n[1])
     for sx in (-1, 1):
         x = sx * legx
-        tube(mb, [(x, *ax.leg(-0.018)), (x, *ax.leg(0.27))], rl, lower_m, segs=18, per=1)
-        tube(mb, [(x, *ax.leg(0.262)), (x, *ax.leg(0.282))], rl * 0.92, mats['matte'], segs=18, per=1)
-        tube(mb, [(x, *ax.leg(0.25)), (x, *ax.leg(a2c + 0.005))], rs, mats['gold'], segs=18, per=1)
-        cyl_x(mb, ax.leg(0.0), sx * (legx - 0.018), sx * (legx + 0.02), 0.011, mats['matte'], segs=14)
-    # brug (arch) voor de band langs
-    arch = [(-legx, *ax.leg(0.215, rl * 0.7)), (-legx * 0.55, *ax.leg(0.3, rl * 0.9)),
-            (0, *ax.leg(0.35, 0.028)), (legx * 0.55, *ax.leg(0.3, rl * 0.9)), (legx, *ax.leg(0.215, rl * 0.7))]
-    sweep(mb, arch, 0.022, 0.03, lower_m, segs=12, ex=2.6, per=4)
-    # kroon: van de poten tot achter de balhoofdas
-    mid = lerp2(ax(a2c), ax.leg(a2c), 0.5)
-    sweep(mb, [(-legx - 0.022, *mid), (legx + 0.022, *mid)], 0.034, 0.075, mats['matte'], segs=16, ex=4, per=1)
-    tube(mb, [(0, *ax(a2c)), (0, *ax(a2c + 0.04))], 0.02, mats['matte'], segs=16, per=1)
+        tube(mb, [(x, *ax.leg(0.25)), (x, *ax.leg(tc - 0.012))], rs, mats['gold'], segs=18, per=1)
+        cyl_x(mb, ax.leg(0.0), sx * (legx - 0.018), sx * (legx + 0.02), 0.011, mat, segs=14)
+    # onderpoten + brug (arch) voor de band langs
+    lo = MB('LowersTmp')
+    lo.mi(mat)
+    dl = 2 * rl
+    for sx in (-1, 1):
+        x = sx * legx
+        sweep(lo, [(x, *ax.leg(-0.022)), (x, *ax.leg(0.03)), (x, *ax.leg(0.2)), (x, *ax.leg(0.258)),
+                   (x, *ax.leg(0.284))], [dl * 0.9, dl, dl, dl * 1.1, dl], [dl * 1.15, dl, dl, dl * 1.1, dl], mat,
+              segs=18, per=3)
+    arch = [(-legx, *ax.leg(0.2, rl * 0.7)), (-legx * 0.55, *ax.leg(0.3, rl * 0.9)),
+            (0, *ax.leg(0.35, 0.028)), (legx * 0.55, *ax.leg(0.3, rl * 0.9)), (legx, *ax.leg(0.2, rl * 0.7))]
+    sweep(lo, arch, 0.024, 0.032, mat, segs=12, ex=2.6, per=4)
+    merge_piece(mb, lo, coll, voxel=0.0025, faces=6000, smooth=3, fillet=60)
+    # kroon uit één stuk
+    cr = MB('CrownTmp')
+    cr.mi(mat)
+    dc = 2 * rs + 0.018
+    for sx in (-1, 1):
+        sweep(cr, [(0, *ax(tc + 0.01)), (sx * legx * 0.5, *lerp2(ax(tc + 0.008), ax.leg(tc + 0.008), 0.5)),
+                   (sx * legx, *ax.leg(tc - 0.006)), (sx * (legx + 0.001), *ax.leg(tc - 0.042))],
+              [0.064, 0.052, dc, dc - 0.004], [0.036, 0.03, dc, dc - 0.004], mat, segs=18, ex=2.6, per=5, ref=nref)
+    sweep(cr, [(0, *ax(tc - 0.016)), (0, *ax(tc + 0.008)), (0, *ax(t_ht))], [0.05, ht_w * 0.95, ht_w],
+          [0.05, ht_d * 0.95, ht_d], mat, segs=24, ex=2.4, per=3)
+    merge_piece(mb, cr, coll, voxel=0.002, faces=5000, smooth=3, fillet=60)
+
+
+def mtb_stem(mb, coll, ax, t0, t1, length, ang, mat, ht_w, ht_d, w, d):
+    """Stuurpen uit één stuk: de kap zet het balhoofd (ht_w, ht_d op t0) voort
+    en vloeit over in de pen en de stuurklem. Geeft het klempunt terug."""
+    ca, sa = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    base = ax(t1 - 0.022)
+    clamp = (base[0] + ca * length, base[1] + sa * length)
+    st = MB('StemTmp')
+    st.mi(mat)
+    sweep(st, [(0, *ax(t0 + 0.001)), (0, *ax(t0 + 0.016)), (0, *ax(t1 + 0.004))], [ht_w, 0.042, 0.04],
+          [ht_d, 0.046, 0.044], mat, segs=20, ex=2.4, per=3)
+    sweep(st, [(0, base[0] - ca * 0.02, base[1] - sa * 0.02), (0, *lerp2(base, clamp, 0.5)), (0, *clamp),
+               (0, clamp[0] + ca * 0.014, clamp[1] + sa * 0.014)], [w, w * 0.85, 0.05, 0.04], [d, d * 0.8, 0.04, 0.03],
+          mat, segs=18, ex=3, per=4)
+    sweep(st, [(-0.032, *clamp), (0.032, *clamp)], 0.044, 0.044, mat, segs=20, per=1)
+    merge_piece(mb, st, coll, voxel=0.002, faces=3500, smooth=3, fillet=45)
+    return clamp
 
 
 # ------------------------------------------------------------------ racefietsen
@@ -1021,6 +1069,28 @@ def build_giant(coll, mats):
     return frame, hands, None
 
 
+def mtb_common(coll, mats, RA, FA, BB, parts, tire, rotor, rim_m=None):
+    o = {'tire_h': 0.026, 'tire_w': 0.0285, 'knob': 0.006, 'rim_depth': 0.022, 'rim_w': 0.032, 'spokes': 28,
+         'cross_f': 0.5, 'cross_r': 0.5, 'rotor_r': rotor[0], 'rotor_rr': rotor[1],
+         'cassette': [10, 12, 14, 16, 18, 21, 24, 28, 33, 39, 45, 51], 'cog_x0': 0.066, 'chain_k': MTB_K,
+         'spoke_m': mats['matte'], 'rim_m': rim_m or mats['carbon']}
+    o.update(tire)
+    wheel(coll, 'WheelF', FA, o, mats)
+    wheel(coll, 'WheelB', RA, o, mats, rear=True)
+    L = 0.155
+    crank, rmax = crankset(coll, BB, L, [(32, 0.05)], MTB_K, mats['carbon'], mats['matte'], mats)
+    pedals(coll, BB, L, 'flat', mats)
+    cogs = o['cassette']
+    i = min(range(len(cogs)), key=lambda k: abs(o['cog_x0'] - 0.0042 * k - 0.05))
+    rc = teeth_r(cogs[i], MTB_K)
+    rp = 0.016
+    J = (RA[0] + 0.006, RA[1] - rc - 0.016 - rp)
+    T = (RA[0] + 0.03, J[1] - 0.1)
+    chain_loop(parts, 0.05, BB, rmax, RA, rc, J, T, rp, mats['chain'])
+    rear_derailleur(parts, 0.05, RA, J, T, rp, mats, mats['matte'])
+    return o
+
+
 def build_hardtail(coll, mats):
     FRAME = M('Frame_hardtail', 0x2f3f9e, 0.22, 0.45, 1.0)
     DEC = M('Decal_hardtail', 0xe9ecf2, 0.35, 0.3)
@@ -1029,24 +1099,31 @@ def build_hardtail(coll, mats):
     sl = seat_line(BB, 75)
     fr = MB('Frame')
     fr.mi(FRAME)
-    DT1 = ax(0.49)
-    sweep(fr, [(0, *ax(0.47)), (0, *ax(0.60))], [0.058, 0.046], [0.064, 0.05], FRAME, segs=24, per=1)
-    sweep(fr, [(0, *sl(0.40)), (0, *lerp2(sl(0.40), ax(0.585), 0.5)), (0, *ax(0.585))], [0.04, 0.036, 0.04],
-          [0.04, 0.04, 0.05], FRAME, segs=20, ex=2.4, per=4)
-    sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.064, 0.056, 0.054], [0.064, 0.058, 0.06],
-          FRAME, segs=24, ex=2.5, per=4)
+    # Carbon hardtail: taps balhoofd waar boven- en onderbuis breed in
+    # uitlopen, alle verbindingen opgevuld (fillet).
+    T_HT0, T_HT1 = 0.495, 0.61
+    HT_W, HT_D = (0.062, 0.05), (0.068, 0.054)  # (onder, boven)
+    DT1 = ax(0.525)
+    sweep(fr, [(0, *ax(T_HT0)), (0, *ax(0.56)), (0, *ax(T_HT1))], [HT_W[0], 0.052, HT_W[1]],
+          [HT_D[0], 0.056, HT_D[1]], FRAME, segs=24, ex=2.4, per=4)
+    sweep(fr, [(0, *sl(0.40)), (0, *lerp2(sl(0.40), ax(0.588), 0.5)), (0, *ax(0.588))], [0.036, 0.038, 0.048],
+          [0.04, 0.04, 0.046], FRAME, segs=20, ex=2.4, per=4)
+    sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.064, 0.056, 0.056], [0.064, 0.06, 0.066],
+          FRAME, segs=24, ex=2.6, per=4)
     sweep(fr, [(0, *BB), (0, *sl(0.22)), (0, *sl(0.44))], [0.054, 0.036, 0.036], [0.056, 0.04, 0.038], FRAME,
-          segs=20, per=4)
+          segs=20, ex=2.4, per=4)
     sweep(fr, [(-0.046, *BB), (0.046, *BB)], 0.05, 0.05, FRAME, segs=24, per=1)
+    ss = sl(0.385)
     for sx in (-1, 1):
         sweep(fr, [(sx * 0.028, BB[0] - 0.02, BB[1] - 0.006), (sx * 0.036, BB[0] - 0.10, 0.3),
                    (sx * 0.064, -0.42, 0.322), (sx * 0.07, RA[0] + 0.012, RA[1])],
               [0.024, 0.02, 0.016, 0.014], [0.034, 0.026, 0.02, 0.018], FRAME, segs=14, per=5)
         sweep(fr, [(sx * 0.07, RA[0] + 0.012, RA[1] + 0.016), (sx * 0.05, -0.37, 0.52),
-                   (sx * 0.022, *sl(0.395))], [0.012, 0.012, 0.016], [0.016, 0.016, 0.02], FRAME, segs=12, per=5)
+                   (sx * 0.011, ss[0] - 0.006, ss[1])], [0.012, 0.013, 0.018], [0.016, 0.017, 0.024], FRAME,
+              segs=12, per=5)
         beam(fr, (sx * 0.07, RA[0] - 0.014, RA[1] - 0.006), (sx * 0.07, RA[0] + 0.03, RA[1] + 0.018),
              0.009, 0.034, FRAME, ex=3)
-    frame = finish_frame(fr, coll)
+    frame = finish_frame(fr, coll, fillet=FILLET)
     text_decal(frame, coll, 'FIETS!', BB, DT1, 0.55, 0.04, 0.028, DEC)
 
     parts = MB('Parts')
@@ -1055,8 +1132,8 @@ def build_hardtail(coll, mats):
     sp = sl(0.657)
     saddle(parts, sp[0] + 0.018, sp[1] + 0.044, mats['saddle'], mats['alu'], L=0.26, W=0.13)
     front = MB('Front')
-    susp_fork(front, ax, 0.48, 0.057, 0.0145, 0.0195, mats)
-    clamp = stem(front, ax, 0.60, 0.665, 0.07, 11, mats['matte'], mats['matte'], w=0.036, d=0.04)
+    susp_fork(front, coll, ax, T_HT0 - 0.02, 0.057, 0.0145, 0.0195, mats, T_HT0, HT_W[0], HT_D[0])
+    clamp = mtb_stem(front, coll, ax, T_HT1, 0.665, 0.07, 11, mats['matte'], HT_W[1], HT_D[1], 0.036, 0.04)
     hands = flat_bar(front, clamp, mats, half=0.36, rise=0.015)
     mtb_common(coll, mats, RA, FA, BB, parts, {'wall': mats['tan']}, (0.082, 0.072))
     caliper(front, FA, 0.082, 118, mats['matte'], x=-0.05)
@@ -1075,15 +1152,20 @@ def build_fullsus(coll, mats):
     fr = MB('Frame')
     fr.mi(FRAME)
     fr.mi(mats['carbon'])
-    DT1 = ax(0.52)
-    sweep(fr, [(0, *ax(0.505)), (0, *ax(0.62))], [0.06, 0.05], [0.07, 0.056], FRAME, segs=24, per=1)
-    TT0, TT1 = sl(0.38), ax(0.60)
-    sweep(fr, [(0, *TT0), (0, *lerp2(TT0, TT1, 0.45)), (0, *TT1)], [0.04, 0.042, 0.044], [0.05, 0.05, 0.056],
+    # Carbon voordriehoek uit één stuk (opgevulde verbindingen), taps
+    # balhoofd; de achterbouw is een eigen stuk (scharniert op de links).
+    T_HT0, T_HT1 = 0.53, 0.635
+    HT_W, HT_D = (0.064, 0.052), (0.072, 0.058)  # (onder, boven)
+    DT1 = ax(0.562)
+    sweep(fr, [(0, *ax(T_HT0)), (0, *ax(0.59)), (0, *ax(T_HT1))], [HT_W[0], 0.054, HT_W[1]],
+          [HT_D[0], 0.06, HT_D[1]], FRAME, segs=24, ex=2.4, per=4)
+    TT0, TT1 = sl(0.38), ax(0.612)
+    sweep(fr, [(0, *TT0), (0, *lerp2(TT0, TT1, 0.45)), (0, *TT1)], [0.04, 0.042, 0.05], [0.05, 0.05, 0.05],
           FRAME, segs=20, ex=2.4, per=4)
-    sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.066, 0.058, 0.056], [0.07, 0.064, 0.064],
+    sweep(fr, [(0, *BB), (0, *lerp2(BB, DT1, 0.5)), (0, *DT1)], [0.066, 0.058, 0.058], [0.07, 0.066, 0.07],
           FRAME, segs=24, ex=2.6, per=4)
     sweep(fr, [(0, *BB), (0, *sl(0.2)), (0, *sl(0.43))], [0.052, 0.04, 0.04], [0.056, 0.046, 0.044], FRAME,
-          segs=20, per=4)
+          segs=20, ex=2.4, per=4)
     sweep(fr, [(-0.046, *BB), (0.046, *BB)], 0.052, 0.052, FRAME, segs=24, per=1)
     # schokbreker-steun vanaf de bovenbuis en lug voor de onderste link
     st_top = lerp2(TT0, TT1, 0.22)
@@ -1103,7 +1185,7 @@ def build_fullsus(coll, mats):
             return mats['carbon']
         return None
 
-    frame = finish_frame(fr, coll, paint=paint)
+    frame = finish_frame(fr, coll, paint=paint, fillet=FILLET)
     text_decal(frame, coll, 'FIETS!', BB, DT1, 0.56, 0.044, 0.03, SHADE)
 
     parts = MB('Parts')
@@ -1115,8 +1197,8 @@ def build_fullsus(coll, mats):
     beam(parts, (0, c[0] - 0.03, c[1]), (0, c[0] + 0.03, c[1]), 0.05, 0.02, mats['matte'], ex=4)
     saddle(parts, c[0] + 0.018, c[1] + 0.043, mats['saddle'], mats['alu'], L=0.26, W=0.14)
     front = MB('Front')
-    susp_fork(front, ax, 0.515, 0.062, 0.0163, 0.022, mats)
-    clamp = stem(front, ax, 0.62, 0.695, 0.045, 2, mats['matte'], mats['matte'], w=0.04, d=0.04)
+    susp_fork(front, coll, ax, T_HT0 - 0.02, 0.062, 0.0163, 0.022, mats, T_HT0, HT_W[0], HT_D[0])
+    clamp = mtb_stem(front, coll, ax, T_HT1, 0.695, 0.045, 2, mats['matte'], HT_W[1], HT_D[1], 0.04, 0.04)
     hands = flat_bar(front, clamp, mats, half=0.37, rise=0.03, grip_m=M('Grip_fullsus', 0x2aa7e0, 0.8))
     # schokdemper (piggyback) tussen steun en onderste link
     Ts, Bs = (-0.14, 0.635), (-0.125, 0.378)

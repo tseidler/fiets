@@ -19,12 +19,14 @@ function dustTexture() {
 }
 
 export class DustFX {
-  constructor(scene, n = 40) {
+  // color/alpha: stof (zandkleur) of opspattend water (lichtgrijs, dunner).
+  constructor(scene, n = 40, color = 0xb9a888, alpha = 0.45) {
+    this.alpha = alpha;
     this.tex = dustTexture();
     this.pool = [];
     this.next = 0;
     for (let i = 0; i < n; i++) {
-      const m = new THREE.SpriteMaterial({ map: this.tex, color: 0xb9a888, transparent: true, depthWrite: false, opacity: 0 });
+      const m = new THREE.SpriteMaterial({ map: this.tex, color, transparent: true, depthWrite: false, opacity: 0 });
       const s = new THREE.Sprite(m);
       s.visible = false;
       scene.add(s);
@@ -55,6 +57,12 @@ export class DustFX {
     }
   }
 
+  // Opspattend water achter een wiel: kans per frame i.p.v. een teller, zodat
+  // veel renners tegelijk kunnen spatten.
+  spray(dt, rate, x, y, z) {
+    if (Math.random() < dt * rate) this.puff(x, y, z, 0.34, 0.45, 0.5);
+  }
+
   // Landing: een kring stof rond de wielen.
   burst(x, y, z) {
     for (let i = 0; i < 7; i++) this.puff(x, y, z + (Math.random() - 0.5) * 1.2, 0.7, 1.0, 1.6);
@@ -71,7 +79,7 @@ export class DustFX {
       p.s.position.z += p.vz * dt;
       const sc = p.size * (0.6 + t * 2.2);
       p.s.scale.set(sc, sc, 1);
-      p.m.opacity = 0.45 * (1 - t) * Math.min(1, t * 6);
+      p.m.opacity = this.alpha * (1 - t) * Math.min(1, t * 6);
     }
   }
 }

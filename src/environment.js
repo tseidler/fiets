@@ -7,6 +7,7 @@ import { SkyFx, PostFX } from './render.js';
 import { dayState } from './dayCycle.js';
 import { setCloudShadow, tickCloudShadow, sunlightAt } from './cloudShadow.js';
 import { GlowLights } from './glowLights.js';
+import { Rainfall, wet } from './rainfall.js';
 import { farHaze } from './envModels.js';
 import { disposeObject } from './models.js';
 import { IS_MOBILE } from './touch.js';
@@ -78,6 +79,11 @@ export class Atmosphere {
     this.post = new PostFX(renderer, scene, camera);
     this.glow = new GlowLights(scene, this.post.quality === 'hoog');
     this.cloudTint = new THREE.Color(); // voor de wolken-sprites (world.js)
+    // Regen (ambiance met rain): strepen rond de camera en een nat wegdek.
+    this.rain = ambiance.rain ?? 0; // 0..1, neemt af naar het eind van de rit
+    this.rainfall = ambiance.rain ? new Rainfall(scene) : null;
+    wet.value = ambiance.rain ? 1 : 0;
+    this.time = 0;
     this.exposure = 1;
     this.p = -1;
     this.bakedP = -1;
@@ -122,6 +128,11 @@ export class Atmosphere {
   update(dt, p) {
     this.setProgress(TOD ?? p);
     tickCloudShadow(dt);
+    if (this.rainfall) {
+      this.time += dt;
+      this.rain = this.amb.rain * (1 - 0.55 * this.p); // de bui trekt weg; de weg blijft nat
+      this.rainfall.update(this.time, this.camera.position, this.rain);
+    }
     const cam = this.camera, e = cam.matrixWorld.elements;
     const sunny = sunlightAt(cam.position.x, cam.position.y, cam.position.z);
     const d = this.skyFx.sunDir;
@@ -156,6 +167,7 @@ export class Atmosphere {
     this.post.dispose();
     this.skyFx.dispose();
     setCloudShadow(0); // de showroom heeft geen wolken
+    wet.value = 0;
     this.renderer.toneMappingExposure = 1;
     disposeObject(this.scene);
   }

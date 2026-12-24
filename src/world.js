@@ -319,6 +319,9 @@ export const AMBIANCES = [
   { id: 'ochtend', weight: 2, sky: 0x9cc8e6, fog: 0xe3d3ae, fogNear: 60, fogFar: 420, sun: 0xffe2a8, sunI: 1.55, sunPos: [45, 14, -15], hemiSky: 0xf0e2c4, hemiGnd: 0x5a7a40, hemiI: 0.75, haze: 0.0014 },
   { id: 'avond', weight: 2, sky: 0xf0a868, fog: 0xecb98e, fogNear: 65, fogFar: 400, sun: 0xffb26b, sunI: 1.45, sunPos: [-44, 10, -12], hemiSky: 0xffd2a4, hemiGnd: 0x6a5a38, hemiI: 0.70, haze: 0.0011 },
   { id: 'grijs', weight: 1, sky: 0xb6c3cf, fog: 0xc4ced8, fogNear: 55, fogFar: 380, sun: 0xe9edf3, sunI: 0.95, sunPos: [20, 50, -10], hemiSky: 0xd2dae2, hemiGnd: 0x59704a, hemiI: 1.05, haze: 0.0024 },
+  // Regen: laaghangend wolkendek, weinig licht, zware nevel; rain = hoe hard
+  // het regent (rainfall.js, natte weg, opspattend water, geluid).
+  { id: 'regen', weight: 1, rain: 1, sky: 0x9aa6b2, fog: 0xaab4be, fogNear: 45, fogFar: 320, sun: 0xdfe5ec, sunI: 0.62, sunPos: [15, 52, -10], hemiSky: 0xc4ccd6, hemiGnd: 0x4c5f44, hemiI: 1.2, haze: 0.004 },
 ];
 
 // ─── Zones: het parcours als lazy plan {type, start, end, fx} ───
@@ -326,9 +329,12 @@ export const ZONES = {
   etappe: { len: [500, 900], minDist: 0, weight: 5, fx: { w: {}, spacing: 1.0, cluster: 0.18 } },
   publiek: { len: [280, 460], minDist: 400, weight: 3, fx: { w: { barrier: 3, cones: 2, pave: 0 }, spacing: 0.9, cluster: 0.25 }, toast: 'WALL OF FANS !' },
   kasseien: { len: [180, 280], minDist: 800, weight: 2, fx: { w: { pave: 8, hay: 0.3, log: 0, barrier: 0, ducks: 0, banana: 0, pileup: 0, bear: 0 }, spacing: 0.3, cluster: 0 }, toast: 'SECTEUR PAVÉ !', banner: ['SECTEUR PAVÉ', 'polka'] },
+  // Zijwind: de beschutting ligt schuin achter je voorganger (waaier), in de
+  // wind kost het meer. De richting (zone.cross = ±1) wisselt per zone.
+  wind: { len: [380, 600], minDist: 900, weight: 1.6, fx: { w: { barrier: 0, pileup: 0, pave: 0 }, spacing: 1.7, cluster: 0, drag: 1.1 } },
   sprint: { len: [300, 450], minDist: 1200, weight: 1.5, fx: { w: { cones: 1.5, barrier: 0.5, log: 0, pave: 0 }, spacing: 1.6, cluster: 0, drag: 0.8 }, toast: 'SPRINT INTERMÉDIAIRE !', banner: ['SPRINT', 'sprint'] },
 };
-const SPECIALS = ['publiek', 'kasseien', 'sprint'];
+const SPECIALS = ['publiek', 'kasseien', 'sprint', 'wind'];
 
 // Alleen de course-stream schrijft (extend); iedereen leest via zoneAt.
 // Elke zone heeft een wegbreedte w (aparte rng-stream, zodat de zonereeks
@@ -337,7 +343,7 @@ class Course {
   constructor(rng, widthRng = new RNG(1)) {
     this.rng = rng;
     this.widthRng = widthRng;
-    this.zones = [{ type: 'etappe', start: 0, end: 600, fx: ZONES.etappe.fx, bannered: false, w0: ROAD_W, w: ROAD_W }];
+    this.zones = [{ type: 'etappe', start: 0, end: 600, fx: ZONES.etappe.fx, bannered: false, cross: 0, w0: ROAD_W, w: ROAD_W }];
     this.cursor = 0;
     this.lastSpecial = null;
   }
@@ -372,6 +378,7 @@ class Course {
     }
     this.zones.push({
       type, start: prev.end, end: prev.end + len, fx: ZONES[type].fx, bannered: false,
+      cross: type === 'wind' ? (Math.floor(prev.end) % 2 ? 1 : -1) : 0,
       w0: prev.w, w: zoneWidth(type, this.widthRng, prev.end),
     });
   }
@@ -845,7 +852,7 @@ export class World {
     const fogFar = IS_MOBILE ? ambiance.fogNear + (ambiance.fogFar - ambiance.fogNear) * 0.7 : ambiance.fogFar;
     this.viewAhead = IS_MOBILE ? fogFar : Infinity;
     scene.fog = new THREE.Fog(ambiance.fog, ambiance.fogNear, fogFar);
-    this.cloudColor = ambiance.id === 'grijs' ? 0xe8ecf0 : 0xffffff;
+    this.cloudColor = ambiance.id === 'grijs' || ambiance.rain ? 0xe8ecf0 : 0xffffff;
     this.ambianceId = ambiance.id;
 
     // ── Wereld-statische weg- en graschunks die het hoogteveld volgen ──
@@ -2238,8 +2245,8 @@ export class World {
   buildClouds() {
     this.clouds = new THREE.Group();
     const tex = cloudTexture();
-    const tint = { middag: 0xffffff, ochtend: 0xfff1df, avond: 0xffd2b0, grijs: 0xd5dbe2 }[this.ambianceId] ?? 0xffffff;
-    const n = this.ambianceId === 'grijs' ? 26 : 16;
+    const tint = { middag: 0xffffff, ochtend: 0xfff1df, avond: 0xffd2b0, grijs: 0xd5dbe2, regen: 0xaab2bc }[this.ambianceId] ?? 0xffffff;
+    const n = { grijs: 26, regen: 34 }[this.ambianceId] ?? 16;
     for (let i = 0; i < n; i++) {
       const cl = new THREE.Group();
       const puffs = 5 + Math.floor(this.rand(0, 6));

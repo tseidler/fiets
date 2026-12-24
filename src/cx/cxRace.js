@@ -16,8 +16,9 @@ import { DustFX } from '../fx.js';
 import { FirstPersonCam, FP_FOV } from '../fpCam.js';
 import { sfx } from '../audio.js';
 import { Snowfall } from './snowfall.js';
-import { touch, IS_MOBILE, fitFov } from '../touch.js';
+import { touch, IS_MOBILE, fitFov, standingsWindow } from '../touch.js';
 import { CrowdAudio } from './crowdAudio.js';
+import { RideAudio } from '../rideAudio.js';
 
 const LAPS = Math.max(1, Math.min(9, Number(new URLSearchParams(location.search).get('laps')) || 2));
 const REF_SPEED = 14;
@@ -62,6 +63,7 @@ export class CxRace {
     this.snowfall = this.snow ? new Snowfall(this.scene) : null;
     // Geluid: publiek (gesynthetiseerd, zie crowdAudio.js).
     this.crowd = new CrowdAudio(sfx);
+    this.rideAudio = new RideAudio(sfx);
     this._place = 0;
     this._wasSand = false;
     this.dust = new DustFX(this.scene);
@@ -132,6 +134,8 @@ export class CxRace {
       this.toast(data, 1600);
       this.hud.flash.classList.add('on');
       setTimeout(() => this.hud.flash.classList.remove('on'), 350);
+    } else if (type === 'plank') {
+      this.crowd.burst(0.35, 1.2);
     } else if (type === 'land') {
       sfx.land();
     } else if (type === 'brake') {
@@ -153,6 +157,7 @@ export class CxRace {
     if (e.code === 'KeyP') {
       this.paused = !this.paused;
       this.crowd.update(0, 0, 0, this.paused);
+      if (this.paused) this.rideAudio.update(0, { speed: 0, muted: true });
       this.toast(this.paused ? 'PAUSED' : 'Resume!', 900);
       return;
     }
@@ -233,6 +238,14 @@ export class CxRace {
         this.dust.trail(dt, 2 + pl.speed * 0.6, this._w.x, this._w.y, this._w.z);
       }
     }
+    // Eerste keer bij de balken: uitleggen dat je eroverheen springt.
+    if (riding && !this._plankHint && this.track.planks.length) {
+      const d = this.track.planks[0] - pl.s;
+      if (d > 0 && d < 28) {
+        this._plankHint = true;
+        this.toast(IS_MOBILE ? 'PLANKS — tap to jump !' : 'PLANKS — jump ! (space)', 2200);
+      }
+    }
     this.field.update(dt, pl, this.time, riding);
     if (pl.lap !== this._lastLap) {
       this._lastLap = pl.lap;
@@ -276,6 +289,11 @@ export class CxRace {
     if (lastLap && pl.s > t.L - 250) clap = Math.max(clap, 0.3 + 0.6 * (1 - (t.L - pl.s) / 250));
     if (this.snow) lvl *= 0.9;
     this.crowd.update(dt, Math.min(1, lvl), clap, this.paused);
+    // Rijgeluid: wind, freewheel, ketting, schakelen (rideAudio.js).
+    this.rideAudio.update(dt, {
+      speed: pl.speed, pedaling: !pl.braking && pl.engine.power > 15 && pl.footT <= 0, grounded: pl.grounded, draft: 1,
+      pave: false, wet: 0, rain: this.atmo.rain, muted: this.paused || pl.crashed,
+    });
     if (this.phase !== 'riding') return;
     // De kuil in: golf van gejuich.
     if (sand && !this._wasSand && p.grade < -0.05) this.crowd.cheer(0.7);
@@ -393,7 +411,9 @@ export class CxRace {
       this._place = place;
     }
     let html = '';
+    const show = standingsWindow(rows.length, rows.indexOf(pl));
     rows.forEach((r, i) => {
+      if (show && !show.includes(i)) return;
       const me = r === pl;
       const gap = me ? '' : `${r.progress >= pl.progress ? '+' : '−'}${Math.round(Math.abs(r.progress - pl.progress))} m`;
       html += `<div class="st-row${me ? ' me' : ''}"><b>${i + 1}</b><span>${me ? 'YOU' : r.name}</span><i>${gap}</i></div>`;
@@ -413,6 +433,7 @@ export class CxRace {
     this.field.finishOrder.push(pl);
     const place = this.field.finishOrder.length;
     this.crowd.finale();
+    this.rideAudio.update(0, { speed: 0, muted: true });
     const total = pl.lapTimes.reduce((a, b) => a + b, 0);
     const bestTime = Number(localStorage.getItem(BEST_TIME_KEY + this.recKey) || 0);
     const newBest = !bestTime || total < bestTime;
@@ -445,6 +466,7 @@ export class CxRace {
     this.camera.updateProjectionMatrix();
     this.post.resize();
     this.snowfall?.resize();
+    this.atmo.rainfall?.resize();
   }
 
   dispose() {
@@ -459,6 +481,7 @@ export class CxRace {
     this.hud.hearts.style.display = '';
     this.hud.item.style.display = '';
     this.crowd.dispose();
+    this.rideAudio.dispose();
     this.atmo.dispose();
   }
 }

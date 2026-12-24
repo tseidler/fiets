@@ -7,6 +7,7 @@
 //   - lijn: binnenbocht nemen, op rechte stukken een eigen voorkeurspositie,
 //   - inhalen: tragere renner vóór je → uitwijken naar de kant met ruimte,
 //     anders volgen,
+//   - balken: eroverheen springen (alles is fietsbaar),
 //   - ruimte: nooit een renner in sturen die naast hem rijdt (keepClear uit
 //     botBrain.js); ingesloten = inhouden en erachter aansluiten.
 // Contact: wie achterop een ander rijdt, wordt afgeremd (geen val); wie
@@ -25,7 +26,8 @@ const GRID = [
 const PLAYER_SLOT = 5; // tweede rij, links van het midden
 const SIDE_DS = 1.0; // m langs de baan: dichterbij is het contact zijdelings
 const CONTACT_DS = 1.7; // m hart-op-hart langs de baan
-const CONTACT_DX = 0.6; // m zijwaarts
+const CONTACT_DX = 0.55; // m zijwaarts
+const PLANK_MISS = 0.02; // kans dat een bot een plank te laat ziet
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class CxField {
@@ -61,7 +63,11 @@ export class CxField {
   update(dt, player, time, riding) {
     const all = [...this.bots, player];
     for (const b of this.bots) {
-      if (riding) b.step(dt, this.control(b, all), time);
+      if (riding) {
+        const ctl = this.control(b, all);
+        if (ctl.jump) b.jump();
+        b.step(dt, ctl, time);
+      }
       if (!b.finished && b.lap > this.laps) {
         b.finished = true;
         this.finishOrder.push(b);
@@ -118,7 +124,20 @@ export class CxField {
     want = clear.tx;
     if (clear.yield) target *= 0.75;
     b.engine.setTarget(brake ? 0 : target);
-    return { brake, steer: clamp((want - b.x) * 1.2, -1, 1) };
+    // Balken: afzetten zó dat hij boven de plank op hoogte is (~0.23 s na
+    // de afzet); een enkeling ziet hem te laat.
+    let jump = false;
+    for (let i = 0; i < t.planks.length; i++) {
+      const d = t.planks[i] - b.s;
+      if (d <= 0 || d > b.speed * 0.23 + 0.12) continue;
+      const key = b.lap * 8 + i;
+      if (b.brain.plankKey !== key) {
+        b.brain.plankKey = key;
+        b.brain.plankMiss = Math.random() < PLANK_MISS;
+      }
+      jump = !b.brain.plankMiss;
+    }
+    return { brake, jump, steer: clamp((want - b.x) * 1.2, -1, 1) };
   }
 
   // Wie achterop een ander rijdt (overlap langs en naast de baan), wordt

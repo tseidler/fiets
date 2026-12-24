@@ -48,6 +48,11 @@ const DRAFT_FULL = 2.4;
 const DRAFT_LEN = 8;
 const WEDGE_W0 = 0.45;
 const WEDGE_SLOPE = 0.28;
+// Zijwind (waaier): de beschutting ligt niet recht achter een renner maar
+// schuin, aan de kant waar de wind heen waait: CROSS_SHIFT m opzij per m
+// erachter. cross = −1..1, + = de wind waait naar +x (links), dus zit je
+// links-achter iemand uit de wind.
+export const CROSS_SHIFT = 0.45;
 
 // Kasseien: hogere rolweerstand, des te meer naarmate de fiets er slechter
 // op rijdt (paveGrip): racefiets (0.45) ~×6, MTB (0.85) ~×2.4. Op 300 W zakt
@@ -102,10 +107,11 @@ export function powerFor(spec, v, slope = 0, aeroMul = 1, rollMul = 1) {
 
 // Beschutting (0..1) voor een renner die dz meter achter en dx meter naast
 // een ander rijdt: binnen de fuik, midden vol, randen en verte zacht minder.
-export function draftShelter(dz, dx) {
+// dx = x van de voorganger − eigen x; cross: zijwind (zie CROSS_SHIFT).
+export function draftShelter(dz, dx, cross = 0) {
   if (dz <= 1 || dz >= DRAFT_LEN) return 0; // naast elkaar: geen beschutting
   const w = WEDGE_W0 + WEDGE_SLOPE * dz;
-  const u = Math.abs(dx) / w;
+  const u = Math.abs(dx + cross * CROSS_SHIFT * dz) / w;
   if (u >= 1) return 0;
   const fz = dz <= DRAFT_FULL ? 1 : 1 - (dz - DRAFT_FULL) / (DRAFT_LEN - DRAFT_FULL);
   return fz * (1 - u * u);
@@ -118,9 +124,9 @@ export function draftFactor(dz, dx) {
 
 // Luchtweerstandsfactor achter de anderen samen (others: [{z, x}]): elke
 // renner vóór je neemt een deel van de wind weg, tot DRAFT_PACK_MAX.
-export function packDraft(z, x, others) {
+export function packDraft(z, x, others, cross = 0) {
   let f = 1;
-  for (const o of others) f *= 1 - DRAFT_MAX * draftShelter(o.z - z, o.x - x);
+  for (const o of others) f *= 1 - DRAFT_MAX * draftShelter(o.z - z, o.x - x, cross);
   return Math.max(1 - DRAFT_PACK_MAX, f);
 }
 

@@ -143,3 +143,14 @@ export function fitFov(vfov, aspect) {
   const v = (2 * Math.atan(Math.tan((H_PORTRAIT * Math.PI) / 360) / aspect) * 180) / Math.PI;
   return Math.min(108, Math.max(vfov, v));
 }
+
+// Klassement op een klein scherm: alleen de koploper en de renners rond de
+// speler (max rijen), anders bedekt een veld van twaalf het halve beeld.
+// me = index van de speler in de gesorteerde lijst; geeft de indices terug.
+export function standingsWindow(n, me, max = 5) {
+  if (!IS_MOBILE || n <= max) return null;
+  let a = Math.max(1, Math.min(n - (max - 1), me - Math.floor((max - 1) / 2)));
+  const out = [0];
+  for (let i = a; out.length < max; i++) out.push(i);
+  return out;
+}

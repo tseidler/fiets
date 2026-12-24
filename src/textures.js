@@ -231,12 +231,33 @@ function kitDesign(g, kit) {
 }
 
 export function riderJerseyTexture(kind) {
-  const t = makeTex(`rjersey5:${kind}`, RJ, RJ, (g) => {
+  const t = makeTex(`rjersey6:${kind}`, RJ, RJ, (g) => {
     const dark = KIT[kind]?.print ?? (LIGHT_PRINT.has(kind) ? '#ffffff' : '#14161c');
     g.fillStyle = JERSEY_BASE[kind] ?? '#ffffff';
     g.fillRect(0, 0, RJ, RJ);
     const kit = KIT[kind];
-    if (kit) kitDesign(g, kit);
+    if (kit) {
+      kitDesign(g, kit);
+      // Raglan-paneel: het schouderstuk van het model draagt de effen
+      // mouwstof (eigen UV). Het ontwerp stopt daarom op een strakke lijn
+      // met een bies, een paar centimeter vóór die naad (die van de kraag
+      // schuin naar de oksel loopt), i.p.v. gekarteld op de naad zelf.
+      for (const x0 of [0, 512, 1024]) {
+        const edge = [[0.362, 0], [0.385, 78], [0.48, 152], [0.6, 215]];
+        const shape = (grow) => {
+          g.beginPath();
+          g.moveTo(x0, rjY(0.362 - grow * 0.0002));
+          for (const [h, w] of edge.slice(1)) g.lineTo(x0 + w + grow, rjY(h));
+          for (const [h, w] of edge.slice(1).reverse()) g.lineTo(x0 - w - grow, rjY(h));
+          g.closePath();
+          g.fill();
+        };
+        g.fillStyle = kit.accent2 ?? kit.accent;
+        shape(7);
+        g.fillStyle = kit.sleeve ?? JERSEY_BASE[kind];
+        shape(0);
+      }
+    }
     // zijpanelen onder de armen, met platte naden
     g.fillStyle = kit?.design === 'sides' ? kit.accent : JERSEY_SIDE[kind] ?? '#e0e0e0';
     for (const x of [0, 512, 1024]) g.fillRect(x - 44, rjY(0.3), 88, RJ);

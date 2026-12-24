@@ -95,3 +95,58 @@ test('na de start blijft een renner in zijn startbaan i.p.v. naar een wiel te du
   const act = decide(me, me.brain, { slope: 0, toFinish: Infinity, riders: [me, lead], obstacles: [] }, 0.05);
   assert.ok(Math.abs(act.tx - -1.5) < 0.2, `tx ${act.tx.toFixed(2)}`);
 });
+
+test('zijwind: rijdt schuin achter de voorganger, aan de beschutte kant', () => {
+  const me = bot('mo', 0);
+  me.brain.attackCD = 1e9;
+  const lead = { z: 6, x: 0, speed: 13, crashed: false };
+  const dt = 0.05;
+  for (let t = 0; t < 30; t += dt) {
+    me.draft = packDraft(me.z, me.x, [lead], 1);
+    const act = decide(me, me.brain, { slope: 0, toFinish: Infinity, riders: [me, lead], obstacles: [], cross: 1 }, dt);
+    me.x += Math.max(-0.2, Math.min(0.2, act.tx - me.x));
+    me.speed = Math.max(0, stepSpeed(me.spec, me.engine.step(dt), me.speed, 0, dt, 1, me.draft) - act.brake * dt);
+    me.z += me.speed * dt;
+    lead.z += lead.speed * dt;
+  }
+  assert.ok(me.x > 0.7 && me.x < 1.2, `x ${me.x.toFixed(2)}: wind naar +x = beschutting op +x`);
+  assert.ok(me.draft < 0.75, `uit de wind (${me.draft.toFixed(2)})`);
+  // recht erachter zit je in zijwind (half) in de wind
+  assert.ok(packDraft(0, 0, [{ z: 2, x: 0 }], 1) > packDraft(0, 0.9, [{ z: 2, x: 0 }], 1) + 0.15);
+});
+
+test('kopwerk: na een lange beurt gaat de kopman opzij en houdt in', () => {
+  const me = bot('fleur', 10);
+  me.brain.attackCD = 1e9;
+  const wheel = { z: 7.8, x: 0, speed: 12, crashed: false };
+  const dt = 0.05;
+  let swung = 0;
+  for (let t = 0; t < 40 && !swung; t += dt) {
+    const act = decide(me, me.brain, { slope: 0, toFinish: Infinity, riders: [me, wheel], obstacles: [] }, dt);
+    wheel.z = me.z - 2.2; // blijft in het wiel
+    if (me.brain.mode === 'aflossen') {
+      swung = t;
+      assert.ok(Math.abs(act.tx - me.x) > 1.2, 'stuurt opzij');
+      assert.ok(me.engine.target < me.spec.ftp * 0.8, 'houdt in');
+    }
+  }
+  assert.ok(swung > 8 && swung < 20, `aflossen na ${swung.toFixed(1)} s`);
+  // wie zich laat uitzakken is geen wiel om te volgen
+  const other = bot('mo', me.z - 3, me.x);
+  other.brain.attackCD = 1e9;
+  other.brain.homeT = 0;
+  decide(other, other.brain, { slope: 0, toFinish: Infinity, riders: [other, me], obstacles: [] }, dt);
+  assert.equal(other.brain.mode, 'tempo');
+});
+
+test('sprinttrein: op kop in de laatste 1,5 km boven het basiswattage, sprinters niet', () => {
+  const mo = bot('mo', 0);
+  mo.brain.attackCD = 1e9;
+  decide(mo, mo.brain, { slope: 0, toFinish: 1000, riders: [mo], obstacles: [] }, 0.05);
+  assert.equal(mo.brain.mode, 'trein');
+  assert.ok(mo.engine.target > mo.spec.ftp * 1.15);
+  const sven = bot('sven', 0);
+  sven.brain.attackCD = 1e9;
+  decide(sven, sven.brain, { slope: 0, toFinish: 1000, riders: [sven], obstacles: [] }, 0.05);
+  assert.equal(sven.brain.mode, 'tempo');
+});

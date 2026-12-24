@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloudShadowHook } from './cloudShadow.js';
 import {
-  riderJerseyTexture, sleeveTexture, raceNumberTexture, bibTexture, riderSockTexture, fabricNormalTexture, RAINBOW,
+  riderJerseyTexture, sleeveTexture, raceNumberTexture, bibTexture, riderSockTexture, fabricNormalTexture, RAINBOW, KIT,
 } from './textures.js';
 
 // Maten: moeten gelijk zijn aan tools/bikes/build_rider.py.
@@ -91,6 +91,53 @@ function formShade(mat, tint, k) {
   return mat;
 }
 
+// Helm in de ploegkleuren: een band rondom boven de rand en twee smalle
+// strepen over de kruin, tussen de ventilatiesleuven (die liggen op x = 0 en
+// |x| ≈ 0.034, zie build_rider.py). In de shader op de positie in
+// hoofdcoördinaten (y = hoogte boven het nekgewricht), want de helm heeft
+// geen UV's. De band volgt de schuine helmrand (achter lager).
+function helmetMaterial(color, stripe) {
+  const mat = new THREE.MeshPhysicalMaterial({
+    color, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12, vertexColors: true,
+  });
+  const c = new THREE.Color(stripe);
+  mat.onBeforeCompile = (sh) => {
+    cloudShadowHook(sh);
+    sh.uniforms.uStripe = { value: c };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHelm;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHelm = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHelm;\nuniform vec3 uStripe;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float hr = vHelm.y + 0.225 * vHelm.z; // hoogte boven de schuine rand
+        float band = smoothstep(0.2135, 0.2155, hr) * (1.0 - smoothstep(0.2335, 0.2355, hr));
+        float ax = abs(vHelm.x);
+        float top = smoothstep(0.0135, 0.0155, ax) * (1.0 - smoothstep(0.0225, 0.0245, ax))
+          * smoothstep(0.244, 0.248, hr) * step(-0.085, vHelm.z);
+        // vColor = occlusie × sleuven: de strepen blijven in de sleuven donker
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStripe * vColor.rgb, max(band, top));
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'helmet-stripe';
+  return mat;
+}
+
+// Streepkleur: de steunkleur van het tenue; valt die weg tegen de helm, dan
+// de bies, en anders wit of antraciet.
+function helmetStripe(char) {
+  const helm = new THREE.Color(char.helmet);
+  const far = (hex) => {
+    const k = new THREE.Color(hex);
+    return Math.abs(k.r - helm.r) + Math.abs(k.g - helm.g) + Math.abs(k.b - helm.b) > 0.5;
+  };
+  const kit = KIT[char.jersey];
+  const cands = kit ? [kit.accent, kit.accent2] : [SOCK_ACCENT[char.jersey] ?? 0x17181c];
+  for (const k of cands) if (k && far(k)) return k;
+  return far(0xffffff) ? 0xffffff : 0x17181c;
+}
+
 // Materialen die voor alle renners gelijk zijn (broek): één keer gemaakt.
 let sharedMats = null;
 function sharedMaterials() {
@@ -124,9 +171,7 @@ function riderMaterials(char, number) {
     BibLeg: lycra({ map: bibTexture(char.jersey), roughness: 0.5, sheen: 0.12 }, 100, 60),
     Jersey: lycra({ map: riderJerseyTexture(char.jersey) }, 180, 140),
     Sleeve: lycra({ map: sleeveTexture(char.jersey) }, 64, 40),
-    Helmet: new THREE.MeshPhysicalMaterial({
-      color: char.helmet, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.12, vertexColors: true,
-    }),
+    Helmet: helmetMaterial(char.helmet, helmetStripe(char)),
     Sock: new THREE.MeshStandardMaterial({
       map: riderSockTexture(accent, rainbow ? RAINBOW.slice(1) : null), roughness: 0.85, vertexColors: true,
       normalMap: fabricNormalTexture(50, 42), normalScale: new THREE.Vector2(0.3, 0.3),
