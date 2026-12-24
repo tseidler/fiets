@@ -187,3 +187,11 @@ export class RiderEngine {
     return this.power;
   }
 }
+
+// Uit het zadel (staand trappen, de fiets wiegt mee) alleen in een echte
+// sprint: vanaf STAND_ON van het maximale vermogen; wie al staat blijft
+// staan tot STAND_OFF (geen geflikker rond de grens).
+export const STAND_ON = 0.9, STAND_OFF = 0.82;
+export function outOfSaddle(engine, spec, standing) {
+  return engine.power >= spec.maxPower * (standing ? STAND_OFF : STAND_ON);
+}

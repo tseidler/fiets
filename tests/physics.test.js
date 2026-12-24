@@ -1,7 +1,7 @@
 // node --test tests/ — vermogen, snelheid en stamina (src/physics.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { riderSpec, steadySpeed, RiderEngine, EXHAUST_FRAC, RECOVER_FRAC, V_MAX, draftFactor, powerFor, packDraft } from '../src/physics.js';
+import { riderSpec, steadySpeed, RiderEngine, EXHAUST_FRAC, RECOVER_FRAC, V_MAX, draftFactor, powerFor, packDraft, outOfSaddle } from '../src/physics.js';
 import { zoneWidth, rampWidth, ROAD_W } from '../src/terrain.js';
 import { RNG } from '../src/rng.js';
 import { CHARACTERS, bikeById } from '../src/data.js';
@@ -131,4 +131,16 @@ test('kasseien remmen af maar niemand staat stil', () => {
   const mtb = riderSpec(char('jef'), bikeById('peak'));
   // De MTB verliest relatief minder op de kasseien.
   assert.ok(steadySpeed(mtb, 300, 0, mtb.paveRoll) / steadySpeed(mtb, 300, 0) > steadySpeed(race, 300, 0, race.paveRoll) / steadySpeed(race, 300, 0));
+});
+
+test('uit het zadel alleen in de sprint: vanaf 90% van het maximale vermogen', () => {
+  const s = riderSpec(CHARACTERS[0], bikeById('jaune'));
+  const e = new RiderEngine(s);
+  e.power = s.maxPower * 0.5;
+  assert.equal(outOfSaddle(e, s, false), false);
+  e.power = s.maxPower * 0.92;
+  assert.equal(outOfSaddle(e, s, false), true);
+  e.power = s.maxPower * 0.85; // wie al staat blijft even staan
+  assert.equal(outOfSaddle(e, s, true), true);
+  assert.equal(outOfSaddle(e, s, false), false);
 });

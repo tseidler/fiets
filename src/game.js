@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { ZONES } from './world.js';
 import { Environment, pickAmbiance } from './environment.js';
-import { riderSpec, RiderEngine, stepSpeed, jumpVy, powerFor, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
+import { riderSpec, RiderEngine, stepSpeed, jumpVy, powerFor, outOfSaddle, TARGET_RATE, TARGET_RATE_DOWN, TARGET_TAP } from './physics.js';
 import { Terrain } from './terrain.js';
 import { RNG } from './rng.js';
 import { buildRig } from './models.js';
@@ -616,9 +616,10 @@ export class Race {
     this.pedalPhase += (this.pedalTarget - this.pedalPhase) * Math.min(1, dt * 9);
     const curveHere = this.terrain.curveAt(this.z);
     this.rig.position.set(curveHere + this.x, this.y, this.z);
-    // Houding: uit het zadel bij een sprint of op een steile klim; juichen
+    // Houding: uit het zadel alleen in de sprint (≥ 90% van het maximale
+    // vermogen, physics.js); juichen
     // als je wint.
-    const hard = this.engine.power > this.spec.ftp * 1.3 || (this.terrain.slopeAt(this.z) > 0.07 && this.engine.power > this.spec.ftp * 0.85);
+    const hard = outOfSaddle(this.engine, this.spec, (this.anim?.stand ?? 0) > 0.5);
     const anim = riderAnim(this, dt, {
       stand: this.phase === 'riding' && !this.crashed && !this.braking && this.grounded && this.speed > 2 && hard,
       cheer: this.phase === 'finished' && this.place === 1,

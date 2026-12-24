@@ -10,7 +10,7 @@
 // De besturing komt van buiten: step(dt, {brake, steer}) met steer −1..1
 // (+ = links); het gekozen vermogen zet de besturing op engine.target.
 import { buildRig } from '../models.js';
-import { riderSpec, RiderEngine, stepSpeed, jumpVy } from '../physics.js';
+import { riderSpec, RiderEngine, stepSpeed, jumpVy, outOfSaddle } from '../physics.js';
 import { PLANK_H } from './track.js';
 
 export const GRAVITY = 22;
@@ -261,8 +261,8 @@ export class CxRider {
     this.rig.position.set(this._w.x, this.y, this._w.z);
     this.pedalPhase += (this.pedalTarget - this.pedalPhase) * Math.min(1, dt * 9);
     const p = this.track.sample(this.s, this._p);
-    // Uit het zadel op een steile strook of bij vol vermogen.
-    const hard = (p.grade > 0.07 && this.engine.power > this.spec.ftp * 0.8) || this.engine.power > this.spec.ftp * 1.3;
+    // Uit het zadel alleen in de sprint (≥ 90% van het maximale vermogen).
+    const hard = outOfSaddle(this.engine, this.spec, this._anim.stand > 0.5);
     const a = this._anim;
     a.stand += ((hard && !this.crashed && this.footT <= 0 && this.grounded && this.speed > 1.2 ? 1 : 0) - a.stand) * Math.min(1, dt * 5);
     a.cheer += ((this.cheering && !this.crashed ? 1 : 0) - a.cheer) * Math.min(1, dt * 4);

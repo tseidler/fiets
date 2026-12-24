@@ -6,7 +6,7 @@ import { CHARACTERS, BOTS, BIKES, TEAMS } from './data.js';
 import { IS_MOBILE } from './touch.js';
 import { buildRig, setDetail } from './models.js';
 import { kitColor, KIT_FAMILY } from './textures.js';
-import { riderSpec, RiderEngine, stepSpeed, jumpVy, packDraft, powerFor } from './physics.js';
+import { riderSpec, RiderEngine, stepSpeed, jumpVy, packDraft, powerFor, outOfSaddle } from './physics.js';
 import { newBrain, decide, BOT_STEER, HOME_T } from './botBrain.js';
 
 const GRAVITY = 22; // zelfde als game.js
@@ -418,12 +418,12 @@ export class Peloton {
     } else {
       poseRider(b.rig, t, b, dt);
     }
-    // Houding: uit het zadel in de sprint, bij een aanval en op een steile
-    // klim; omkijken wie er weg is of aflost; af en toe een slok; de winnaar
+    // Houding: uit het zadel alleen in de sprint (≥ 90% van het maximale
+    // vermogen); omkijken wie er weg is of aflost; af en toe een slok; de winnaar
     // juicht.
     const m = b.brain.mode;
     const steep = t.slopeAt(b.z) > 0.07;
-    const stand = !b.crashed && !b.finished && b.speed > 2 && (m === 'sprint' || m === 'aanval' || (steep && b.engine.power > b.spec.ftp * 0.9));
+    const stand = !b.crashed && !b.finished && b.speed > 2 && outOfSaddle(b.engine, b.spec, (b.anim?.stand ?? 0) > 0.5);
     b.lookCD = (b.lookCD ?? 3 + Math.random() * 5) - dt;
     if (b.lookCD <= 0 && !(b.lookT > 0) && (m === 'aanval' || m === 'ontsnapping' || m === 'aflossen')) {
       b.lookT = LOOK_T;
