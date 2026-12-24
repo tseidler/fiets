@@ -1,6 +1,7 @@
 // Hoogteprofiel van de etappe (of de veldritronde) onderaan in beeld: het
 // profiel als gevuld silhouet, het gereden deel in een andere kleur, en een
-// verticale lijn met een rode stip op de plek waar je nu rijdt.
+// verticale lijn met een rode stip op de plek waar je nu rijdt. De andere
+// renners staan er als kleine stippen in hun ploegkleur op.
 // Het silhouet wordt één keer getekend (twee kleuren, offscreen); per frame
 // alleen opnieuw samengesteld als de stip een pixel is opgeschoven.
 const AHEAD = '#ffd600', DONE = '#7f8aa3';
@@ -72,15 +73,17 @@ export class ProfileHud {
     return this.h[i] + (this.h[i + 1] - this.h[i]) * (t - i);
   }
 
-  // f: gereden fractie 0..1.
-  update(f) {
+  // f: gereden fractie 0..1. others: [{f, color}] = de andere renners, als
+  // stip op het profiel (hooguit een paar keer per seconde opnieuw getekend).
+  update(f, others = null) {
     this.f = f = Math.min(1, Math.max(0, f));
     if (!this.layers) {
       this.resize(); // het HUD was nog verborgen toen we begonnen
       return;
     }
     const x = Math.round(this.xAt(f));
-    if (x === this.px) return;
+    this.tick = (this.tick ?? 0) + 1;
+    if (x === this.px && !(others && this.tick % 8 === 0)) return;
     this.px = x;
     const c = this.canvas, g = c.getContext('2d'), d = this.dpr;
     g.clearRect(0, 0, c.width, c.height);
@@ -89,6 +92,19 @@ export class ProfileHud {
     // waar we nu zijn: lijn over de volle hoogte, rode stip op het profiel
     g.fillStyle = 'rgba(255,255,255,0.9)';
     g.fillRect(x - d, PAD * d * 0.5, 2 * d, c.height - PAD * d);
+    if (others) {
+      for (const o of others) {
+        const ox = this.xAt(Math.min(1, Math.max(0, o.f))), oy = this.yAt(this.heightAt(o.f));
+        g.beginPath();
+        g.arc(ox, oy, 3.6 * d, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(8,10,16,0.9)';
+        g.fill();
+        g.beginPath();
+        g.arc(ox, oy, 2.6 * d, 0, Math.PI * 2);
+        g.fillStyle = o.color;
+        g.fill();
+      }
+    }
     const y = this.yAt(this.heightAt(f));
     g.beginPath();
     g.arc(x, y, 5.5 * d, 0, Math.PI * 2);

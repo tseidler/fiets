@@ -704,7 +704,11 @@ export class Race {
       if (cross) w.textContent = cross > 0 ? '◀◀◀ WIND · shelter LEFT' : 'WIND ▶▶▶ · shelter RIGHT';
     }
     if (this.spray) this.updateSpray(dt);
-    this.profile?.update(this.z / this.stage.length);
+    if (this.profile) {
+      const dots = this._dots ?? (this._dots = this.peloton.bots.map((b) => ({ b, f: 0, color: this.peloton.teamColor[b.team] ?? '#ccc' })));
+      for (const d of dots) d.f = d.b.z / this.stage.length;
+      this.profile.update(this.z / this.stage.length, dots);
+    }
     this.updateSound(dt);
 
     // HUD — in etappe-modus telt de teller in "echte" kilometers naar de finish

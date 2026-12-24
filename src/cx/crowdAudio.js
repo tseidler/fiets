@@ -11,7 +11,7 @@
 // De race (cxRace.js) zet elk frame het niveau (zone, spanning) en meldt
 // gebeurtenissen (cheer/ooh/applause).
 
-const MASTER = 0.9; // t.o.v. sfx.master
+const MASTER = 0.6; // t.o.v. sfx.master
 const RAMP = 0.6; // s: niveauwissels vloeiend
 
 function noiseBuffer(ctx, seconds, stereo = false) {
@@ -83,7 +83,21 @@ export class CrowdAudio {
     const ctx = (this.ctx = sfx.ctx);
     this.out = ctx.createGain();
     this.out.gain.value = MASTER;
-    this.out.connect(sfx.master);
+    // Zacht voor de oren: de scherpe hoge tonen (klappen, fluitjes, toeters)
+    // gaan door een laagdoorlaat, en een compressor vangt de pieken op als
+    // gejuich, applaus en toeters samenvallen.
+    const soft = ctx.createBiquadFilter();
+    soft.type = 'lowpass';
+    soft.frequency.value = 3200;
+    soft.Q.value = 0.5;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -26;
+    comp.knee.value = 18;
+    comp.ratio.value = 5;
+    comp.attack.value = 0.01;
+    comp.release.value = 0.3;
+    this.out.connect(soft).connect(comp).connect(sfx.master);
+    this.tail = comp;
     const t = ctx.currentTime;
 
     // Murmel: rommel (laagdoorlaat) + geroezemoes (bandpass rond stemmen),
@@ -139,15 +153,15 @@ export class CrowdAudio {
     if (!this.on) return;
     const t = this.ctx.currentTime;
     const m = muted ? 0 : 1;
-    this.murmurGain.gain.setTargetAtTime((0.12 + 0.5 * lvl) * m, t, RAMP);
+    this.murmurGain.gain.setTargetAtTime((0.08 + 0.34 * lvl) * m, t, RAMP);
     this.boostT = Math.max(0, this.boostT - dt);
     const c = Math.max(clap, this.boostT > 0 ? this.boost : 0);
-    this.clapGain.gain.setTargetAtTime(Math.min(1, 0.04 + c) * 0.9 * m, t, this.boostT > 0 ? 0.15 : RAMP * 0.7);
+    this.clapGain.gain.setTargetAtTime(Math.min(1, 0.03 + c) * 0.5 * m, t, this.boostT > 0 ? 0.15 : RAMP * 0.7);
     // Toeters in de drukke zones (en wat vaker bij spanning).
     if (!muted && lvl > 0.55) {
       this.hornT -= dt * (0.6 + lvl);
       if (this.hornT <= 0) {
-        this.hornT = 6 + Math.random() * 12;
+        this.hornT = 14 + Math.random() * 20;
         this.horn();
       }
     }
@@ -165,9 +179,9 @@ export class CrowdAudio {
     src.loop = true;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.35 * size + 0.08, t + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.22 * size + 0.05, t + 0.5);
     g.gain.setTargetAtTime(0.0001, t + dur * 0.55, dur * 0.25);
-    for (const [f, q, v] of [[700, 2.2, 1], [1250, 3, 0.7], [2600, 4, 0.35]]) {
+    for (const [f, q, v] of [[600, 1.8, 1], [1100, 2.4, 0.6], [2100, 3, 0.15]]) {
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.Q.value = q;
@@ -182,7 +196,7 @@ export class CrowdAudio {
     src.start(t, Math.random() * 4);
     src.stop(t + dur + 1);
     // een paar fluitjes (snelle glijtonen) in de golf
-    const whistles = Math.round(1 + size * 4);
+    const whistles = Math.round(size * 2);
     for (let i = 0; i < whistles; i++) this.whistle(t + 0.15 + Math.random() * dur * 0.5);
     // en wat extra applaus erachteraan
     this.burst(0.35 + size * 0.5, dur);
@@ -198,7 +212,7 @@ export class CrowdAudio {
     src.loop = true;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.8 * size, t + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.45 * size, t + 0.3);
     g.gain.setTargetAtTime(0.0001, t + 0.9, 0.45);
     for (const [f, q] of [[420, 3.5], [820, 4]]) {
       const bp = ctx.createBiquadFilter();
@@ -224,7 +238,7 @@ export class CrowdAudio {
   finale() {
     if (!this.on) return;
     const t = this.ctx.currentTime;
-    for (const [p, hi, lo] of [[this.clapGain.gain, 0.95, 0.06], [this.murmurGain.gain, 0.65, 0.15]]) {
+    for (const [p, hi, lo] of [[this.clapGain.gain, 0.55, 0.04], [this.murmurGain.gain, 0.45, 0.1]]) {
       p.cancelScheduledValues(t);
       p.setTargetAtTime(hi, t, 0.2);
       p.setTargetAtTime(lo, t + 3.5, 2.2);
@@ -237,12 +251,12 @@ export class CrowdAudio {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'sine';
-    const f0 = 1500 + Math.random() * 900;
+    const f0 = 1100 + Math.random() * 500;
     o.frequency.setValueAtTime(f0, at);
     o.frequency.linearRampToValueAtTime(f0 * (1.25 + Math.random() * 0.3), at + 0.18);
     o.frequency.linearRampToValueAtTime(f0 * 0.9, at + 0.42);
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(0.035, at + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.012, at + 0.08);
     g.gain.exponentialRampToValueAtTime(0.0001, at + 0.45);
     const pan = ctx.createStereoPanner();
     pan.pan.value = Math.random() * 1.6 - 0.8;
@@ -255,7 +269,7 @@ export class CrowdAudio {
   horn() {
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const f = 330 + Math.random() * 140;
+    const f = 260 + Math.random() * 90;
     const pan = ctx.createStereoPanner();
     pan.pan.value = Math.random() * 1.4 - 0.7;
     pan.connect(this.out);
@@ -266,12 +280,12 @@ export class CrowdAudio {
       o.frequency.setValueAtTime(f, at);
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = f * 2.5;
+      bp.frequency.value = f * 1.7;
       bp.Q.value = 1.2;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, at);
-      g.gain.exponentialRampToValueAtTime(0.05, at + 0.02);
-      g.gain.setValueAtTime(0.05, at + 0.2);
+      g.gain.exponentialRampToValueAtTime(0.02, at + 0.04);
+      g.gain.setValueAtTime(0.02, at + 0.2);
       g.gain.exponentialRampToValueAtTime(0.0001, at + 0.27);
       o.connect(bp).connect(g).connect(pan);
       o.start(at);
@@ -286,7 +300,8 @@ export class CrowdAudio {
       try { n.stop(t + 0.05); } catch { /* al gestopt */ }
     }
     this.out.gain.setTargetAtTime(0, t, 0.05);
-    setTimeout(() => this.out.disconnect(), 300);
+    const out = this.out, tail = this.tail;
+    setTimeout(() => { out.disconnect(); tail.disconnect(); }, 300);
     this.on = false;
   }
 }

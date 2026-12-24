@@ -19,6 +19,8 @@ import { Snowfall } from './snowfall.js';
 import { touch, IS_MOBILE, fitFov, standingsWindow } from '../touch.js';
 import { CrowdAudio } from './crowdAudio.js';
 import { RideAudio } from '../rideAudio.js';
+import { MiniMap } from './miniMap.js';
+import { kitColor } from '../textures.js';
 
 const LAPS = Math.max(1, Math.min(9, Number(new URLSearchParams(location.search).get('laps')) || 2));
 const REF_SPEED = 14;
@@ -65,8 +67,9 @@ export class CxRace {
     // Geluid: publiek (gesynthetiseerd, zie crowdAudio.js).
     this.crowd = new CrowdAudio(sfx);
     this.rideAudio = new RideAudio(sfx);
-    // Profiel van de ronde onderaan (niet op de telefoon).
-    this.profile = IS_MOBILE ? null : new ProfileHud((f) => this.track.sample(f * this.track.L).h);
+    // Minimap van de ronde met alle renners (niet op de telefoon).
+    this.miniMap = IS_MOBILE ? null : new MiniMap(this.track);
+    this._dots = [];
     this._place = 0;
     this._wasSand = false;
     this.dust = new DustFX(this.scene);
@@ -293,7 +296,13 @@ export class CxRace {
     this.post.tick(dt);
     this.dust.update(dt);
     this.updateHud();
-    this.profile?.update(pl.lap > 0 ? pl.s / this.track.L : 0);
+    if (this.miniMap) {
+      const dots = this._dots;
+      dots.length = 0;
+      for (const b of this.field.bots) dots.push({ s: b.s, color: kitColor(b.char.jersey) });
+      dots.push({ s: pl.s, me: true });
+      this.miniMap.update(dt, dots);
+    }
     this.updateSound(dt, p);
   }
 
@@ -490,7 +499,7 @@ export class CxRace {
     this.post.resize();
     this.snowfall?.resize();
     this.atmo.rainfall?.resize();
-    this.profile?.resize();
+    this.miniMap?.resize();
   }
 
   dispose() {
@@ -505,7 +514,7 @@ export class CxRace {
     this.hud.hearts.style.display = '';
     this.hud.item.style.display = '';
     this.crowd.dispose();
-    this.profile?.dispose();
+    this.miniMap?.dispose();
     this.rideAudio.dispose();
     this.atmo.dispose();
   }
