@@ -340,7 +340,13 @@ const SPECIALS = ['publiek', 'kasseien', 'sprint', 'wind'];
 // Elke zone heeft een wegbreedte w (aparte rng-stream, zodat de zonereeks
 // per seed gelijk blijft) en de breedte van de vorige zone w0 voor de overgang.
 class Course {
-  constructor(rng, widthRng = new RNG(1)) {
+  // dense (etappes): kortere tussenstukken en na elk tussenstuk een speciale
+  // zone, met voorrang voor soorten die nog niet geweest zijn. Zo komt in een
+  // etappe van een paar kilometer alles voorbij (zijwind, sprint, kasseien,
+  // publiek); het oneindige parcours houdt zijn rustiger opbouw.
+  constructor(rng, widthRng = new RNG(1), dense = false) {
+    this.dense = dense;
+    this.seen = new Set();
     this.rng = rng;
     this.widthRng = widthRng;
     this.zones = [{ type: 'etappe', start: 0, end: 600, fx: ZONES.etappe.fx, bannered: false, cross: 0, w0: ROAD_W, w: ROAD_W }];
@@ -356,23 +362,25 @@ class Course {
     let len;
     if (prev.type !== 'etappe') {
       // Verplichte etappe-buffer na elke speciale zone.
-      len = this.rng.range(250, 450);
+      len = this.dense ? this.rng.range(170, 280) : this.rng.range(250, 450);
     } else {
       // Gewogen keuze; etappe-gewicht daalt na verloop, nooit 2× dezelfde
       // speciale zone achtereen, minDist als introductie-trap.
-      const etW = 5 - Math.min(1.5, (prev.end / 5000) * 1.5);
+      const dense = this.dense;
+      const etW = dense ? 0 : 5 - Math.min(1.5, (prev.end / 5000) * 1.5);
+      const ok = (t) => ZONES[t].minDist * (dense ? 0.4 : 1) <= prev.end && t !== this.lastSpecial;
+      const wOf = (t) => ZONES[t].weight * (dense && !this.seen.has(t) ? 4 : 1);
       let total = etW;
-      for (const t of SPECIALS) {
-        if (ZONES[t].minDist <= prev.end && t !== this.lastSpecial) total += ZONES[t].weight;
-      }
+      for (const t of SPECIALS) if (ok(t)) total += wOf(t);
       let roll = this.rng.next() * total - etW;
       if (roll > 0) {
         for (const t of SPECIALS) {
-          if (ZONES[t].minDist > prev.end || t === this.lastSpecial) continue;
-          roll -= ZONES[t].weight;
+          if (!ok(t)) continue;
+          roll -= wOf(t);
           if (roll <= 0) { type = t; break; }
         }
       }
+      this.seen.add(type);
       len = this.rng.range(ZONES[type].len[0], ZONES[type].len[1]);
       if (type !== 'etappe') this.lastSpecial = type;
     }
@@ -842,7 +850,7 @@ export class World {
     const rand = this.rand;
     const pick = this.pick;
     const courseRng = rng.fork(2);
-    this.course = new Course(courseRng.fork(101), courseRng.fork(104));
+    this.course = new Course(courseRng.fork(101), courseRng.fork(104), !!stage);
     // Wegbreedte per zone voor iedereen die terrain.roadWidthAt vraagt.
     terrain.widthFn = (z) => this.course.widthAt(z);
 

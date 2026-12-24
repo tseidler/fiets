@@ -47,16 +47,17 @@ export class CxRace {
   constructor(renderer, char, bike, cb, opts = {}) {
     this.renderer = renderer;
     this.snow = !!opts.snow;
-    this.recKey = this.snow ? '.snow' : '';
+    const rng = new RNG((Date.now() ^ 0x5bd1e995) >>> 0);
+    this.ambiance = this.snow ? SNOW_AMBIANCE : pickAmbiance(rng.fork(0));
+    this.wet = !this.snow && !!this.ambiance.rain; // regen: modder, eigen records
+    this.recKey = this.snow ? '.snow' : this.wet ? '.wet' : '';
     this.char = char;
     this.bike = bike;
     this.cb = cb;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 4000);
-    this.track = new CxTrack(lapData, { snow: this.snow });
-    const rng = new RNG((Date.now() ^ 0x5bd1e995) >>> 0);
-    this.ambiance = this.snow ? SNOW_AMBIANCE : pickAmbiance(rng.fork(0));
+    this.track = new CxTrack(lapData, { snow: this.snow, wet: this.wet });
     this.atmo = new Atmosphere(renderer, this.scene, this.camera, this.ambiance);
     this.post = this.atmo.post;
     this.world = new CxWorld(this.scene, this.track, { snow: this.snow, lite: IS_MOBILE });
@@ -112,7 +113,7 @@ export class CxRace {
     this.hud.draft.classList.add('hidden');
     this.hud.best.textContent = this.bestLap ? `Best lap: ${fmtLap(this.bestLap)}` : '';
     this._hudPw = this._hudSt = -1;
-    this.toast(`CYCLOCROSS ZONHOVEN${this.snow ? ' ❄ SNOW' : ''} — ${LAPS} ${LAPS === 1 ? 'lap' : 'laps'}`, 2400);
+    this.toast(`CYCLOCROSS ZONHOVEN${this.snow ? ' ❄ SNOW' : this.wet ? ' ☔ MUD' : ''} — ${LAPS} ${LAPS === 1 ? 'lap' : 'laps'}`, 2400);
 
     this._onKey = (e) => this.onKey(e);
     this._onKeyUp = (e) => this.keys.delete(e.code);
@@ -233,7 +234,9 @@ export class CxRace {
       const steer = Math.max(-1, Math.min(1, (this.held('left') ? 1 : 0) - (this.held('right') ? 1 : 0) + ti.steer));
       pl.step(dt, { brake: (down || ti.brakeHold) && pl.engine.target <= 0, steer }, this.time);
       // Stof in het zand (in de sneeuw stuift er niets).
-      if (!this.snow && pl.surf?.id === 'sand' && pl.grounded && pl.speed > 2 && !pl.crashed) {
+      // In de regen stuift er niets, maar spat de modder op (gras en zand).
+      const flies = this.wet ? pl.surf?.rough : pl.surf?.id === 'sand';
+      if (!this.snow && flies && pl.grounded && pl.speed > 2 && !pl.crashed) {
         this.track.toWorld(pl.s - 0.6, pl.x, this._w);
         this.dust.trail(dt, 2 + pl.speed * 0.6, this._w.x, this._w.y, this._w.z);
       }

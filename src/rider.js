@@ -245,8 +245,36 @@ function solveTorso(hip, hand, elbow, reach) {
   return best;
 }
 
+// Romphoek zonder allocaties (voor pose(), elke frame bruikbaar): zelfde
+// zoektocht als solveTorso, schouder van de linkerkant naar (gx, gy, gz).
+function solveTheta(hipY, hipZ, gx, gy, gz, target) {
+  let best = 0.9, err = Infinity;
+  const dx = SHOULDER[0] - gx;
+  for (let t = 0.4; t <= 1.45; t += 0.01) {
+    const c = Math.cos(t), s = Math.sin(t);
+    const y = hipY + SHOULDER[1] * c - SHOULDER[2] * s - gy;
+    const z = hipZ + SHOULDER[1] * s + SHOULDER[2] * c - gz;
+    const e = Math.abs(Math.sqrt(dx * dx + y * y + z * z) - target);
+    if (e < err) { err = e; best = t; }
+  }
+  return best;
+}
+
+const _S = new THREE.Vector3(), _H = new THREE.Vector3(), _E = new THREE.Vector3(), _u = new THREE.Vector3();
+const _pole = new THREE.Vector3(), _end = new THREE.Vector3();
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0);
+
 // anchors: uit het fietsmodel (saddle / hands / elbows, rig-coördinaten,
 // x = afstand tot het midden). Zonder anchors: houding van de procedurele fiets.
+//
+// userData.pose({stand, look, drink, cheer}) zet de houding (alles 0..1, look
+// −1..1 = over de linker/rechterschouder):
+//   stand  uit het zadel (sprint, steile klim): heup naar voren en omhoog
+//          tot het been onderin gestrekt is, armen iets gestrekter,
+//   look   omkijken: hoofd draait, de romp een beetje mee,
+//   drink  linkerhand met de bidon naar de mond,
+//   cheer  armen in de lucht, romp rechtop (de winnaar op de streep).
 export function buildRealRider(char, bike, anchors, number) {
   const isMtb = bike?.type === 'mtb';
   const mats = riderMaterials(char, number);
@@ -260,20 +288,19 @@ export function buildRealRider(char, bike, anchors, number) {
   if (neutral && anchors?.hands) H[1] -= E ? EXT_DROP : HOOD_DROP;
   const handL = new THREE.Vector3(H[0], H[1], H[2]);
   const elbowL = E ? new THREE.Vector3(E[0], E[1], E[2]) : null;
+  const flare = isMtb ? 0.55 : 0.2;
 
   // Koershouding naar foto's van renners op de remkappen (Van der Poel):
   // romp ~30° (heup-schouder), elleboog ~107° gebogen, bovenarm net voor de
   // verticaal, onderarm licht dalend naar de kappen.
-  const theta = solveTorso(hip, handL, elbowL, ARM_REACH);
+  const theta0 = solveTorso(hip, handL, elbowL, ARM_REACH);
   const torso = new THREE.Group();
-  torso.position.copy(hip);
-  torso.rotation.x = theta;
+  torso.rotation.order = 'YXZ';
   torso.add(cloneWith('Torso', mats));
   g.add(torso);
 
   const head = new THREE.Group();
   head.position.set(NECK[0], NECK[1], NECK[2]);
-  head.rotation.x = HEAD_PITCH - theta;
   head.add(cloneWith('Head', mats));
   torso.add(head);
 
@@ -281,34 +308,29 @@ export function buildRealRider(char, bike, anchors, number) {
   const uppers = [];
   const arms = []; // onderarm + elleboog + handgreep, voor het sturen (models.js)
   for (const side of [1, -1]) {
-    const S = shoulderAt(hip, theta, side);
-    const hand = new THREE.Vector3(H[0] * side, H[1], H[2]);
-    let el;
-    if (E) {
-      const target = new THREE.Vector3(E[0] * side, E[1], E[2]);
-      el = S.clone().add(target.sub(S).normalize().multiplyScalar(UPPER));
-    } else {
-      el = elbowIK(S, hand, side, isMtb ? 0.55 : 0.2);
-    }
     const sfx = side > 0 ? 'L' : 'R';
     const upper = new THREE.Group();
-    orientLimb(upper, S, el);
     upper.add(cloneWith(`UpperArm${sfx}`, { ...mats, ...mats.arm }));
     uppers.push(upper);
     const fore = new THREE.Group();
-    const end = el.clone().add(hand.clone().sub(el).normalize().multiplyScalar(FORE));
-    orientLimb(fore, el, end);
     const fist = cloneWith(`Hand${sfx}`, mats);
     if (neutral) fist.rotation.y = side * Math.PI / 2;
     fore.add(cloneWith(`Forearm${sfx}`, mats), fist);
     g.add(upper, fore);
-    arms.push({ fore, elbow: el, grip: hand });
+    arms.push({ side, upper, fore, elbow: new THREE.Vector3(), grip: new THREE.Vector3(H[0] * side, H[1], H[2]), free: false });
   }
+  // Bidon in de linkerhand, alleen zichtbaar tijdens het drinken.
+  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.17, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5 }));
+  bottle.position.set(0, -FORE - 0.02, 0.05);
+  bottle.rotation.x = 0.5;
+  bottle.visible = false;
+  arms[0].fore.add(bottle);
 
+  const legs = [];
   const mkLeg = (side) => {
     const sfx = side > 0 ? 'L' : 'R';
     const hipG = new THREE.Group();
-    hipG.position.set(HIP_X * side, hip.y, hip.z);
     hipG.add(cloneWith(`Thigh${sfx}`, mats));
     const knee = new THREE.Group();
     knee.position.y = -THIGH;
@@ -319,12 +341,86 @@ export function buildRealRider(char, bike, anchors, number) {
     knee.add(foot);
     hipG.add(knee);
     g.add(hipG);
+    legs.push({ side, hipG });
     return { hip: hipG, knee, foot };
   };
+  const ik = { hipY: hip.y, hipZ: hip.z, L1: THIGH, L2: SHIN, footY: ANKLE_UP, footZ: ANKLE_BACK, tilt: FOOT_TILT };
+  const legR = mkLeg(1), legL = mkLeg(-1);
+
+  // Hoe hoog de heup mag komen als hij `fwd` naar voren schuift: het been
+  // moet onderin de trap nog net gestrekt het pedaal halen.
+  const bbY = anchors?.bbY ?? 0.42, bbZ = anchors?.bbZ ?? 0.02, pedR = anchors?.pedR ?? 0.17;
+  const reach = THIGH + SHIN - 0.03;
+  const hipTop = (hz) => {
+    const dz = hz - (bbZ + ANKLE_BACK);
+    return bbY - pedR + ANKLE_UP + Math.sqrt(Math.max(0.01, reach * reach - dz * dz));
+  };
+
+  const pose = ({ stand = 0, look = 0, drink = 0, cheer = 0 } = {}) => {
+    // heup: uit het zadel naar voren en omhoog
+    const hz = hip.z + 0.13 * stand;
+    const hy = hip.y + stand * Math.max(0, Math.min(0.1, hipTop(hz) - hip.y));
+    ik.hipY = hy;
+    ik.hipZ = hz;
+    for (const l of legs) l.hipG.position.set(HIP_X * l.side, hy, hz);
+    // romp: staand iets gestrekter armen, juichend rechtop
+    let theta = theta0;
+    if (!E && stand > 0.001) theta = solveTheta(hy, hz, H[0], H[1], H[2], (UPPER + FORE) * (ARM_REACH + 0.1 * stand));
+    theta *= 1 - 0.5 * cheer;
+    torso.position.set(0, hy, hz);
+    torso.rotation.set(theta, look * 0.22, 0);
+    // hoofd: blik vooruit (absolute hoek), omkijken rond de verticale as
+    _qa.setFromAxisAngle(AX, -theta);
+    _qb.setFromAxisAngle(AY, look * 1.25);
+    head.quaternion.copy(_qa).multiply(_qb).multiply(_qa.setFromAxisAngle(AX, HEAD_PITCH - 0.2 * cheer));
+    const c = Math.cos(theta), s = Math.sin(theta);
+    bottle.visible = drink > 0.3;
+    for (const a of arms) {
+      const side = a.side;
+      _S.set(SHOULDER[0] * side, hy + SHOULDER[1] * c - SHOULDER[2] * s, hz + SHOULDER[1] * s + SHOULDER[2] * c);
+      if (E) {
+        _E.set(E[0] * side, E[1], E[2]).sub(_S).normalize().multiplyScalar(UPPER).add(_S);
+        _H.copy(a.grip);
+      } else {
+        _H.copy(a.grip);
+        _pole.set(flare * side, -1, -0.25);
+        let k = cheer;
+        if (cheer > 0) {
+          _u.set(_S.x + side * 0.3, _S.y + 0.48, _S.z + 0.1);
+          _H.lerp(_u, cheer);
+          _u.set(side, -0.15, -0.4);
+          _pole.lerp(_u, cheer);
+        }
+        if (side > 0 && drink > 0) {
+          // mond: voor en boven het nekgewricht
+          _u.set(0.03, hy + NECK[1] * c + 0.1, hz + NECK[1] * s + 0.17);
+          _H.lerp(_u, drink);
+          _u.set(0.9, -0.5, 0.1);
+          _pole.lerp(_u, drink);
+          k = Math.max(k, drink);
+        }
+        a.free = k > 0.05;
+        // 2-bone-IK: elleboog in het vlak van schouder, hand en pole
+        const d = Math.min(Math.max(_S.distanceTo(_H), 0.08), UPPER + FORE - 0.002);
+        _u.subVectors(_H, _S).normalize();
+        const cosA = (UPPER * UPPER + d * d - FORE * FORE) / (2 * UPPER * d);
+        const ang = Math.acos(Math.min(1, Math.max(-1, cosA)));
+        _pole.addScaledVector(_u, -_pole.dot(_u)).normalize();
+        _E.copy(_S).addScaledVector(_u, UPPER * Math.cos(ang)).addScaledVector(_pole, UPPER * Math.sin(ang));
+      }
+      orientLimb(a.upper, _S, _E);
+      _end.subVectors(_H, _E).normalize().multiplyScalar(FORE).add(_E);
+      orientLimb(a.fore, _E, _end);
+      a.elbow.copy(_E);
+    }
+  };
+  pose();
+
   g.userData = {
-    legR: mkLeg(1),
-    legL: mkLeg(-1),
-    ik: { hipY: hip.y, hipZ: hip.z, L1: THIGH, L2: SHIN, footY: ANKLE_UP, footZ: ANKLE_BACK, tilt: FOOT_TILT },
+    legR,
+    legL,
+    ik,
+    pose,
     // Ik-camera (game.js): hoofd-group, de ogen in hoofdcoördinaten
     // (build_rider.py: oogbol op ~0.19 boven het nekgewricht, ~0.1 naar voren)
     // en wat de ik-camera niet toont (romp met hoofd en bovenarmen: die zitten

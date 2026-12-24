@@ -25,9 +25,17 @@ export const SURF_SNOW = {
   grass: { id: 'grass', roll: 7.5, grip: 5.2, rough: true },
   sand: { id: 'sand', roll: 16, grip: 3.8, rough: true },
 };
+// In de regen: modder. Minder grip in de bochten, gras rijdt zwaarder; nat
+// zand is vaster en rijdt juist iets lichter.
+export const SURF_WET = {
+  asphalt: { id: 'asphalt', roll: 2.0, grip: 8, rough: false },
+  grass: { id: 'grass', roll: 6.6, grip: 5.8, rough: true },
+  sand: { id: 'sand', roll: 13.5, grip: 4.6, rough: true },
+};
 // Index = waarde in S[]: 0 asfalt (start/finish), 1 gras, 2 zand.
 const SURF_LIST = [SURF.asphalt, SURF.grass, SURF.sand];
 const SURF_LIST_SNOW = [SURF_SNOW.asphalt, SURF_SNOW.grass, SURF_SNOW.sand];
+const SURF_LIST_WET = [SURF_WET.asphalt, SURF_WET.grass, SURF_WET.sand];
 
 export const BRIDGE_CLEAR = 3.3; // m dek boven de onderste baan
 const BRIDGE_RAMP = 28; // m oprit aan elke kant (begint vóór de GPS-bult van de brug)
@@ -83,7 +91,8 @@ export class CxTrack {
   // opts.snow: sneeuwversie (gladder, zie SURF_SNOW).
   constructor(data, opts = {}) {
     this.snow = !!opts.snow;
-    this.surfList = this.snow ? SURF_LIST_SNOW : SURF_LIST;
+    this.wet = !!opts.wet && !this.snow; // regen (zie SURF_WET)
+    this.surfList = this.snow ? SURF_LIST_SNOW : this.wet ? SURF_LIST_WET : SURF_LIST;
     const P = data.points;
     const n = P.length;
     const L0 = data.lap_m;

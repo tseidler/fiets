@@ -4,7 +4,7 @@
 // worden alleen de matrices opnieuw berekend (hoogte uit terrain). Wind zit in
 // de vertex shader: de toppen zwiepen, de voet staat stil.
 import * as THREE from 'three';
-import { cloudShadowHook } from './cloudShadow.js';
+import { cloudShadowHook, crossWind } from './cloudShadow.js';
 
 const ROW = 8; // m per rij
 const ROWS = 18; // ~145 m vooruit
@@ -70,15 +70,17 @@ export class GrassField {
     this.mat.onBeforeCompile = (sh) => {
       cloudShadowHook(sh);
       sh.uniforms.uTime = this.uniforms.uTime;
+      sh.uniforms.uCross = crossWind;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uCross;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           // wind: golvende vlagen over het veld, kwadratisch naar de top
           vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
           float bend = pow(clamp(position.y / 0.6, 0.0, 1.0), 2.0);
           float gust = sin(uTime * 1.3 + ip.x * 0.11 + ip.z * 0.07) * 0.5 + 0.5;
           float w = sin(uTime * 3.1 + ip.x * 0.9 + ip.z * 0.6) * (0.05 + 0.09 * gust);
-          transformed.x += w * bend;
+          // zijwind: het hele veld buigt met de wind mee
+          transformed.x += w * bend + uCross * (0.2 + 0.14 * gust) * bend;
           transformed.z += w * 0.6 * bend;`);
     };
     this.rows = [];

@@ -150,3 +150,33 @@ test('sprinttrein: op kop in de laatste 1,5 km boven het basiswattage, sprinters
   decide(sven, sven.brain, { slope: 0, toFinish: 1000, riders: [sven], obstacles: [] }, 0.05);
   assert.equal(sven.brain.mode, 'tempo');
 });
+
+test('ploeg: knecht wacht op zijn achteropgeraakte kopman en valt niet aan', () => {
+  const me = bot('mo', 100);
+  const leader = { z: 40, x: 0, speed: 11, crashed: false };
+  Object.assign(me.brain, { role: 'helper', leader, waiter: true, attackCD: -1, homeT: 0 });
+  decide(me, me.brain, { slope: 0, toFinish: 3000, riders: [me, leader], obstacles: [] }, 0.05);
+  assert.equal(me.brain.mode, 'wachten');
+  assert.ok(me.engine.target < me.spec.ftp * 0.6, 'houdt in');
+  // kopman is er weer: gewoon verder, en ook met een volle tank geen aanval
+  leader.z = 98;
+  for (let i = 0; i < 400; i++) decide(me, me.brain, { slope: 0.08, toFinish: 3000, riders: [me, leader], obstacles: [] }, 0.05);
+  assert.notEqual(me.brain.mode, 'wachten');
+  assert.equal(me.brain.attackT <= 0, true);
+});
+
+test('ploeg: knecht jaagt op kop als de vlucht terug moet, de vlucht zelf laat hij gaan', () => {
+  const me = bot('tibo', 0);
+  Object.assign(me.brain, { role: 'helper', attackCD: 1e9, homeT: 0 });
+  const esc = bot('lotte', 4);
+  esc.brain.escape = true;
+  decide(me, me.brain, { slope: 0, toFinish: 3000, riders: [me, esc], obstacles: [] }, 0.05);
+  assert.equal(me.brain.mode, 'tempo', 'volgt de vluchter niet');
+  decide(me, me.brain, { slope: 0, toFinish: 3000, riders: [me, esc], obstacles: [], chase: true }, 0.05);
+  assert.equal(me.brain.mode, 'jagen');
+  assert.ok(me.engine.target > me.spec.ftp * 1.2);
+  // de vluchter rijdt eerst ver boven zijn basiswattage
+  decide(esc, esc.brain, { slope: 0, toFinish: 3000, riders: [me, esc], obstacles: [] }, 0.05);
+  assert.equal(esc.brain.mode, 'ontsnapping');
+  assert.ok(esc.engine.target > esc.spec.ftp * 1.4);
+});

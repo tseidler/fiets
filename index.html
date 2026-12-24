@@ -147,6 +147,11 @@
     #hud-stamina.exhausted .meter { animation: blinkred 0.5s steps(2) infinite; }
     @keyframes blinkred { 50% { border-color: #ff3b4e; } }
     #hud-draft { font-size: 15px; color: #9fe0ff; margin-top: -2px; }
+    #hud-wind { white-space: nowrap; font-size: 15px; color: #ffd27a; margin-top: 2px; font-weight: 700; letter-spacing: 0.5px; }
+    #hud-wind.ok { color: #9fe0ff; }
+    #hud-gap { font-size: 14px; color: #ffe9a8; margin-bottom: 4px; text-align: right; font-weight: 700; }
+    .st-row u { text-decoration: none; width: 8px; height: 8px; border-radius: 50%; align-self: center; flex: none; }
+    .st-row.mate span { text-decoration: underline; text-decoration-color: #ffd600; text-underline-offset: 2px; }
     #hud-corner { font-size: 16px; font-weight: 800; color: #ff7a4d; margin-top: 2px; letter-spacing: 0.5px; }
     /* Klassement van het peloton, rechtsboven onder de hartjes. */
     #hud-standings {
@@ -345,12 +350,14 @@
           <div class="meter"><i id="stamina-fill"></i></div>
         </div>
         <div id="hud-draft" class="hidden">💨 OUT OF THE WIND</div>
+        <div id="hud-wind" class="hidden"></div>
         <div id="hud-corner" class="hidden"></div>
       </div>
       <div id="hud-dist">0 m</div>
       <div id="hud-right">
         <div id="hud-hearts">❤❤❤</div>
         <div id="hud-best"></div>
+        <div id="hud-gap" class="hidden"></div>
         <div id="hud-standings"></div>
       </div>
       <div id="hud-item" data-key="KeyF">

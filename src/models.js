@@ -539,13 +539,27 @@ export function buildRig(char, bike) {
   g.userData.arms = r.userData.arms; // onderarmen (ik-camera: verlengstuk, zie fpCam.js)
   const ik = r.userData.ik ?? IK_DEFAULT;
   // Hot loop: uitsluitend scalaire operaties, nul allocaties.
-  g.userData.animate = (dt, { phase = 0, speed = 0, steer = 0 } = {}) => {
-    if (steerPivot && Math.abs(steer - steerNow) > 1e-4) {
+  // Houding (rider.js pose): stand = uit het zadel, look = omkijken, drink,
+  // cheer = armen omhoog. Alleen opnieuw berekend als er iets verandert.
+  const poseFn = r.userData.pose ?? null;
+  const pv = { stand: 0, look: 0, drink: 0, cheer: 0 };
+  g.userData.animate = (dt, { phase = 0, speed = 0, steer = 0, stand = 0, look = 0, drink = 0, cheer = 0 } = {}) => {
+    if (poseFn && (Math.abs(stand - pv.stand) + Math.abs(look - pv.look) + Math.abs(drink - pv.drink) + Math.abs(cheer - pv.cheer) > 0.004)) {
+      pv.stand = stand; pv.look = look; pv.drink = drink; pv.cheer = cheer;
+      poseFn(pv);
+      steerNow = NaN; // handen opnieuw op het stuur zetten
+    }
+    // Uit het zadel: de fiets wiegt onder de renner op het ritme van de trap.
+    const sway = pv.stand > 0.01 ? Math.sin(phase) * 0.07 * pv.stand : 0;
+    b.rotation.z = sway;
+    r.rotation.z = sway;
+    if (steerPivot && !(Math.abs(steer - steerNow) <= 1e-4)) {
       steerNow = steer;
       steerPivot.rotation.y = steer;
       if (arms) {
         _sq.setFromAxisAngle(axisD, steer);
         for (const a of arms) {
+          if (a.free) continue; // hand van het stuur (drinken, juichen)
           _sv.subVectors(a.grip, axisP).applyQuaternion(_sq).add(axisP);
           orientLimb(a.fore, a.elbow, _sv);
         }

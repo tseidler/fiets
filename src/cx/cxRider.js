@@ -75,6 +75,7 @@ export class CxRider {
     this.rig.rotation.order = 'YXZ';
     this._p = {};
     this._w = {};
+    this._anim = { phase: 0, speed: 0, steer: 0, stand: 0 };
   }
 
   // Afgelegde weg sinds de start (voor het klassement).
@@ -258,8 +259,15 @@ export class CxRider {
     this.track.toWorld(this.s, this.x, this._w);
     this.rig.position.set(this._w.x, this.y, this._w.z);
     this.pedalPhase += (this.pedalTarget - this.pedalPhase) * Math.min(1, dt * 9);
-    this.rig.userData.animate(dt, { phase: this.pedalPhase, speed: this.speed, steer: this.steerA });
     const p = this.track.sample(this.s, this._p);
+    // Uit het zadel op een steile strook of bij vol vermogen.
+    const hard = (p.grade > 0.07 && this.engine.power > this.spec.ftp * 0.8) || this.engine.power > this.spec.ftp * 1.3;
+    const a = this._anim;
+    a.stand += ((hard && !this.crashed && this.footT <= 0 && this.grounded && this.speed > 1.2 ? 1 : 0) - a.stand) * Math.min(1, dt * 5);
+    a.phase = this.pedalPhase;
+    a.speed = this.speed;
+    a.steer = this.steerA;
+    this.rig.userData.animate(dt, a);
     this.rig.userData.ground(p.h, p.yaw, -Math.atan(p.grade));
   }
 }

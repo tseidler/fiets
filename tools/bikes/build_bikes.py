@@ -859,20 +859,29 @@ def susp_fork(mb, coll, ax, tc, legx, rs, rl, mats, t_ht, ht_w, ht_d):
         sweep(lo, [(x, *ax.leg(-0.022)), (x, *ax.leg(0.03)), (x, *ax.leg(0.2)), (x, *ax.leg(0.258)),
                    (x, *ax.leg(0.284))], [dl * 0.9, dl, dl, dl * 1.1, dl], [dl * 1.15, dl, dl, dl * 1.1, dl], mat,
               segs=18, per=3)
-    arch = [(-legx, *ax.leg(0.2, rl * 0.7)), (-legx * 0.55, *ax.leg(0.3, rl * 0.9)),
-            (0, *ax.leg(0.35, 0.028)), (legx * 0.55, *ax.leg(0.3, rl * 0.9)), (legx, *ax.leg(0.2, rl * 0.7))]
-    sweep(lo, arch, 0.024, 0.032, mat, segs=12, ex=2.6, per=4)
+    # brug: een lage, vloeiende boog die uit de bovenkant van de onderpoten
+    # komt en ruim boven de band langs loopt (geen losse hoorntjes)
+    arch = [(-legx, *ax.leg(0.235, rl * 0.3)), (-legx * 0.93, *ax.leg(0.315, 0.014)), (-legx * 0.55, *ax.leg(0.364, 0.026)),
+            (0, *ax.leg(0.376, 0.03)), (legx * 0.55, *ax.leg(0.364, 0.026)), (legx * 0.93, *ax.leg(0.315, 0.014)),
+            (legx, *ax.leg(0.235, rl * 0.3))]
+    sweep(lo, arch, [dl * 0.8, 0.026, 0.022, 0.022, 0.022, 0.026, dl * 0.8], [dl * 0.8, 0.03, 0.028, 0.028, 0.028, 0.03, dl * 0.8],
+          mat, segs=12, ex=2.4, per=5)
     merge_piece(mb, lo, coll, voxel=0.0025, faces=6000, smooth=3, fillet=60)
     # kroon uit één stuk
     cr = MB('CrownTmp')
     cr.mi(mat)
-    dc = 2 * rs + 0.018
+    # Slank en rond: van de naaf om de stuurbuis lopen twee armen schuin
+    # omlaag en naar buiten (aflopende schouders) en eindigen in een korte
+    # klem om elke binnenpoot.
+    dc = 2 * rs + 0.012
     for sx in (-1, 1):
-        sweep(cr, [(0, *ax(tc + 0.01)), (sx * legx * 0.5, *lerp2(ax(tc + 0.008), ax.leg(tc + 0.008), 0.5)),
-                   (sx * legx, *ax.leg(tc - 0.006)), (sx * (legx + 0.001), *ax.leg(tc - 0.042))],
-              [0.064, 0.052, dc, dc - 0.004], [0.036, 0.03, dc, dc - 0.004], mat, segs=18, ex=2.6, per=5, ref=nref)
-    sweep(cr, [(0, *ax(tc - 0.016)), (0, *ax(tc + 0.008)), (0, *ax(t_ht))], [0.05, ht_w * 0.95, ht_w],
-          [0.05, ht_d * 0.95, ht_d], mat, segs=24, ex=2.4, per=3)
+        sweep(cr, [(0, *ax(tc + 0.006)), (sx * legx * 0.45, *lerp2(ax(tc + 0.002), ax.leg(tc + 0.002), 0.45)),
+                   (sx * legx * 0.88, *lerp2(ax(tc - 0.012), ax.leg(tc - 0.012), 0.9)),
+                   (sx * legx, *ax.leg(tc - 0.026)), (sx * legx, *ax.leg(tc - 0.05))],
+              [0.03, 0.026, 0.03, dc, dc - 0.003], [0.044, 0.036, 0.034, dc, dc - 0.003], mat, segs=18, ex=2.2, per=5,
+              ref=nref)
+    sweep(cr, [(0, *ax(tc - 0.02)), (0, *ax(tc + 0.004)), (0, *ax(t_ht))], [0.044, ht_w * 0.9, ht_w],
+          [0.044, ht_d * 0.9, ht_d], mat, segs=24, ex=2.2, per=3)
     merge_piece(mb, cr, coll, voxel=0.002, faces=5000, smooth=3, fillet=60)
 
 

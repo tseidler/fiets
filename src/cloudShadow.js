@@ -51,7 +51,13 @@ map.generateMipmaps = true;
 map.needsUpdate = true;
 
 // Gedeelde uniforms: xy = verschuiving (wind), z = sterkte, w = schaal.
+// wet: 0..1, alles is nat (regen): elk belicht oppervlak glanst meer; het
+// wegdek en de veldritgrond doen er zelf plassen bij. crossWind: zijwind
+// (−1..1, + = naar +x) voor het gras dat meebuigt (grass.js).
+export const wet = { value: 0 };
+export const crossWind = { value: 0 };
 const uni = {
+  uWet: wet,
   uCloudMap: { value: map },
   uCloud: { value: new THREE.Vector4(0, 0, 0, 1 / TILE) },
   uCloudSlope: { value: new THREE.Vector2() },
@@ -63,6 +69,7 @@ uniform sampler2D uCloudMap;
 uniform vec4 uCloud;
 uniform vec2 uCloudSlope;
 uniform float uGlowMax;
+uniform float uWet;
 float cloudShade() {
   // wereldpositie uit de view-positie (geen extra varying nodig)
   vec3 wp = cameraPosition - vViewPosition * mat3(viewMatrix);
@@ -88,7 +95,10 @@ export function cloudShadowHook(sh) {
   Object.assign(sh.uniforms, uni);
   sh.fragmentShader = fs
     .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${PARS}`)
-    .replace('#include <lights_fragment_begin>', LIGHTS);
+    .replace('#include <lights_fragment_begin>', LIGHTS)
+    // nat: gladder (kleding, huid, lak, blad, gras), maar nooit ruwer dan het was
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, max(0.2, roughnessFactor * 0.45)), uWet);`);
 }
 THREE.Material.prototype.onBeforeCompile = cloudShadowHook;
 

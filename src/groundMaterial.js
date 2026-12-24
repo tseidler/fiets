@@ -4,7 +4,6 @@
 // ruistextuur die de herhaling van de tegels breekt.
 import * as THREE from 'three';
 import { cloudShadowHook } from './cloudShadow.js';
-import { wet } from './rainfall.js';
 
 const loader = new THREE.TextureLoader();
 const cache = new Map();
@@ -112,7 +111,7 @@ export function roadMaterial() {
     normalScale: new THREE.Vector2(0.9, 0.9),
     roughness: 1,
   });
-  const uni = { tMacro: { value: tex('blad_ruis_albedo.jpg', false) }, uWet: wet };
+  const uni = { tMacro: { value: tex('blad_ruis_albedo.jpg', false) } };
   mat.onBeforeCompile = (sh) => {
     cloudShadowHook(sh);
     Object.assign(sh.uniforms, uni);
@@ -123,7 +122,6 @@ export function roadMaterial() {
       .replace('#include <common>', `#include <common>
         varying vec2 vRoadUv;
         uniform sampler2D tMacro;
-        uniform float uWet;
         varying float vRoadW;
         float paintMask(float d, float halfW) { float aa = fwidth(d) * 1.2; return 1.0 - smoothstep(halfW - aa, halfW + aa, d); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>

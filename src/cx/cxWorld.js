@@ -188,16 +188,27 @@ function cxGroundMaterial(snow = false) {
           float edge = smoothstep(0.05, 0.35, tr) * smoothstep(0.95, 0.6, tr) * (1.0 - asp);
           col = mix(col, snowCol * 0.95, edge * 0.55);
         }
+        // Regen: alles donkerder, de uitgereden baan wordt glimmende modder
+        // met plassen in de laagtes (het zand zuigt het water op).
+        float cxPud = 0.0;
+        if (uWet > 0.0) {
+          float mud = tr * (1.0 - asp) * (1.0 - sd);
+          cxPud = uWet * smoothstep(0.5, 0.64, mMid * 0.55 + mFine * 0.5 + 0.1 * tr + 0.08 * asp) * (1.0 - sd) * mix(0.35, 1.0, max(tr, asp));
+          col *= 1.0 - uWet * (0.08 + 0.2 * mud + 0.1 * sd + 0.12 * cxPud);
+        }
         diffuseColor.rgb *= col;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = cxBump(-vViewPosition, normal, vec2(dFdx(cxH), dFdy(cxH)) * 0.9, faceDirection);`)
+        normal = cxBump(-vViewPosition, normal, vec2(dFdx(cxH), dFdy(cxH)) * 0.9, faceDirection);
+        normal = normalize(mix(normal, nonPerturbedNormal, cxPud * 0.92));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.95, sd);
         roughnessFactor = mix(roughnessFactor, 0.8, smoothstep(0.2, 0.8, vAsph));
         if (uSnow > 0.5) {
           roughnessFactor = mix(roughnessFactor, 0.62, snowN);
           roughnessFactor = mix(roughnessFactor, 0.35, smoothstep(0.2, 0.8, vAsph)); // nat
-        }`);
+        }
+        roughnessFactor = mix(roughnessFactor, 0.5, uWet * tr * (1.0 - sd) * 0.8); // natte modder
+        roughnessFactor = mix(roughnessFactor, 0.05, cxPud);`);
   };
   mat.customProgramCacheKey = () => 'cx-ground';
   return mat;

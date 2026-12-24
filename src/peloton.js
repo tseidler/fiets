@@ -2,7 +2,7 @@
 // rijdt met dezelfde natuurkunde (physics.js) en stamina als de speler; het
 // koersgedrag zit in botBrain.js. Hier: opstelling, beweging, sprongen,
 // valpartijen, uit-de-wind-rijden, duwen bij contact en het klassement.
-import { CHARACTERS, BOTS, BIKES } from './data.js';
+import { CHARACTERS, BOTS, BIKES, TEAMS } from './data.js';
 import { IS_MOBILE } from './touch.js';
 import { buildRig, setDetail } from './models.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy, packDraft, powerFor } from './physics.js';
@@ -39,6 +39,27 @@ export function poseRider(rig, terrain, r, dt) {
   r.steerA = (r.steerA ?? 0) + (steer - (r.steerA ?? 0)) * Math.min(1, dt * 12);
 }
 
+// Houding van een renner (rider.js pose) vloeiend naar het doel: uit het
+// zadel (stand), omkijken (look, −1..1), drinken, juichen. Geeft het object
+// terug dat animate() erbij krijgt. want: {stand, cheer} als 0/1; omkijken en
+// drinken lopen op eigen klokjes (r.lookT, r.drinkT; zie Peloton.place).
+const LOOK_T = 1.7, DRINK_T = 2.8;
+export function riderAnim(r, dt, want) {
+  const a = r.anim ?? (r.anim = { phase: 0, speed: 0, steer: 0, stand: 0, look: 0, drink: 0, cheer: 0 });
+  a.stand += ((want.stand ? 1 : 0) - a.stand) * Math.min(1, dt * 5);
+  a.cheer += ((want.cheer ? 1 : 0) - a.cheer) * Math.min(1, dt * 4);
+  if (r.lookT > 0) {
+    r.lookT -= dt;
+    a.look = (r.lookSide ?? 1) * Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - r.lookT / LOOK_T))) ** 0.6;
+  } else a.look = 0;
+  if (r.drinkT > 0) {
+    r.drinkT -= dt;
+    const t = DRINK_T - r.drinkT;
+    a.drink = Math.max(0, Math.min(1, t * 2.5, r.drinkT * 2.5));
+  } else a.drink = 0;
+  return a;
+}
+
 // Contactschaduw van een rig op het wegdek bij z (zie models.js).
 export function groundRider(rig, terrain, z) {
   rig.userData.ground(terrain.heightAt(z), Math.atan(terrain.curveSlopeAt(z)), -Math.atan(terrain.slopeAt(z)));
@@ -48,6 +69,7 @@ class Bot {
   constructor(char, bike, rng, z, x) {
     this.char = char;
     this.name = char.name;
+    this.team = char.team ?? null;
     this.spec = riderSpec(char, bike);
     this.engine = new RiderEngine(this.spec);
     this.brain = newBrain(char.style, rng);
@@ -105,6 +127,103 @@ export class Peloton {
       return bot;
     });
     this.riders = [...this.bots]; // + speler, zie update()
+    // Ploegen: knechten krijgen hun kopman zodra de speler bekend is (update).
+    this.teamsSet = false;
+    // Vroege vlucht (alleen in een etappe): één knecht uit drie ploegen gaat
+    // er na een paar honderd meter vandoor.
+    this.rng = rng.fork(77);
+    this.breakAt = stage ? startZ + this.rng.range(380, 720) : Infinity;
+    this.info = { n: 0, gap: 0, gapS: 0, playerIn: false, chase: false, ease: false, names: [], teams: new Set() };
+    this.letGoT = 0;
+    this.news = []; // meldingen voor het HUD (game.js leest en leegt)
+    this.groupT = 0;
+  }
+
+  // Kopman per ploeg (de speler of een bot); de eerste knecht van elke ploeg
+  // is degene die wacht als de kopman achterop raakt.
+  setTeams(player) {
+    this.teamsSet = true;
+    const all = [...this.bots, player];
+    const seen = new Set();
+    for (const b of this.bots) {
+      const lead = all.find((r) => r.char.id === TEAMS[b.team]?.leader);
+      if (!lead || lead === b) continue;
+      b.brain.role = 'helper';
+      b.brain.leader = lead;
+      b.brain.waiter = !seen.has(b.team);
+      seen.add(b.team);
+    }
+  }
+
+  // Groepen (gaten > SPLIT m scheiden groepen): het peloton is de voorste
+  // groep van minstens vier renners (anders de grootste); wie daarvóór rijdt
+  // zit in de vlucht. Zet r.inBreak en this.info.
+  updateGroups(player, dt = 0.5) {
+    const SPLIT = 18;
+    const act = this.riders.filter((r) => !r.finished);
+    act.sort((a, b) => b.z - a.z);
+    let best = -1, big = 0, bigN = 0, start = 0;
+    for (let i = 1; i <= act.length; i++) {
+      if (i === act.length || act[i - 1].z - act[i].z > SPLIT) {
+        if (best < 0 && i - start >= 4) best = start;
+        if (i - start > bigN) { bigN = i - start; big = start; }
+        start = i;
+      }
+    }
+    if (best < 0) best = big;
+    // Een vlucht is klein (hooguit vier, minder dan een derde van het veld);
+    // in de finale valt alles uiteen en heet het geen vlucht meer.
+    const front0 = act[best];
+    const toFin0 = this.stage && front0 ? this.stage.length - front0.z : Infinity;
+    if (best > 4 || best * 3 > act.length || toFin0 < 900) best = 0;
+    if (this.letGoT > 0) this.letGoT -= dt;
+    const front = act[best];
+    const info = this.info;
+    const was = info.n;
+    info.n = best;
+    info.names.length = 0;
+    const teams = new Set();
+    for (let i = 0; i < act.length; i++) {
+      act[i].inBreak = i < best;
+      if (i < best) { info.names.push(act[i] === player ? 'YOU' : act[i].name); teams.add(act[i].team); }
+    }
+    info.playerIn = !!player.inBreak;
+    info.gap = best > 0 ? act[0].z - front.z : 0;
+    info.gapS = info.gap / Math.max(5, front ? front.speed : 10);
+    info.teams = teams;
+    // De jacht begint zó dat de vlucht nog net te halen is.
+    const toFinish = this.stage && front ? this.stage.length - front.z : Infinity;
+    info.chase = best > 0 && toFinish < Math.max(2200, info.gap * 22);
+    // Zolang er niet gejaagd wordt, laat het peloton de vlucht lopen.
+    info.ease = !info.chase && (best > 0 || this.letGoT > 0) && toFinish > 1700;
+    // Ingelopen vluchters rijden weer gewoon mee.
+    for (const b of this.bots) {
+      if (b.brain.escape && b.brain.escapeT > 70 && !b.inBreak) b.brain.escape = false;
+    }
+    // De geplande vlucht: 'weg' zodra een vluchter 30 m heeft, 'gegrepen'
+    // als geen van hen meer vooruit is (één melding).
+    const out = this.bots.some((b) => b.brain.escape && b.inBreak);
+    if (out && info.gap > 30) this.breakGone = true;
+    this.outT = out ? 0 : (this.outT ?? 0) + dt; // even samen met een groepje telt niet
+    if (this.breakGone && this.outT > 4 && toFin0 >= 900) { this.breakGone = false; this.news.push('BREAK CAUGHT !'); }
+    // Start van de vlucht.
+    if (act.length && act[0].z > this.breakAt) {
+      this.breakAt = Infinity;
+      // de drie vrije knechten (één per ploeg) die het verst vooraan rijden
+      const free = this.bots.filter((b) => b.brain.role === 'helper' && !b.brain.waiter && !b.crashed)
+        .sort((a, b) => b.z - a.z).slice(0, 3);
+      const names = [];
+      for (const b of free) {
+        b.brain.escape = true;
+        b.brain.escapeT = 0;
+        b.brain.pullMax = this.rng.range(6, 9);
+        names.push(b.name);
+      }
+      if (names.length) {
+        this.news.push(`BREAKAWAY ! ${names.join(', ')}`);
+        this.letGoT = 45;
+      }
+    }
   }
 
   // Luchtweerstandsfactor voor een renner (speler of bot) achter de anderen.
@@ -122,7 +241,13 @@ export class Peloton {
     all.length = 0;
     for (const b of this.bots) all.push(b);
     all.push(player);
+    if (!this.teamsSet) this.setTeams(player);
     if (riding) {
+      this.groupT -= dt;
+      if (this.groupT <= 0) {
+        this.groupT = 0.5;
+        this.updateGroups(player);
+      }
       for (const b of this.bots) this.step(b, dt, player);
       this.contacts(player, dt);
     } else {
@@ -162,6 +287,10 @@ export class Peloton {
       act = decide(b, b.brain, {
         slope, toFinish, riders: this.riders, obstacles: this.world.obstacles.active,
         roadHalf: t.roadWidthAt(b.z) / 2, rollMul: b.onPave ? b.spec.paveRoll : 1, cross: zn.cross, drag: zn.fx.drag || 1,
+        // jagen: alleen ploegen zonder renner in de vlucht
+        chase: this.info.chase && !b.inBreak && !this.info.teams.has(b.team),
+        ease: this.info.ease && !b.inBreak,
+        chasing: this.info.chase && !b.inBreak, // er wordt gejaagd (door hem of door anderen)
       }, dt);
     }
     const P = b.engine.step(dt, true, b.draft);
@@ -269,7 +398,30 @@ export class Peloton {
     } else {
       poseRider(b.rig, t, b, dt);
     }
-    b.rig.userData.animate(dt, { phase: b.pedalPhase, speed: b.speed, steer: b.steerA ?? 0 });
+    // Houding: uit het zadel in de sprint, bij een aanval en op een steile
+    // klim; omkijken wie er weg is of aflost; af en toe een slok; de winnaar
+    // juicht.
+    const m = b.brain.mode;
+    const steep = t.slopeAt(b.z) > 0.07;
+    const stand = !b.crashed && !b.finished && b.speed > 2 && (m === 'sprint' || m === 'aanval' || (steep && b.engine.power > b.spec.ftp * 0.9));
+    b.lookCD = (b.lookCD ?? 3 + Math.random() * 5) - dt;
+    if (b.lookCD <= 0 && !(b.lookT > 0) && (m === 'aanval' || m === 'ontsnapping' || m === 'aflossen')) {
+      b.lookT = LOOK_T;
+      b.lookSide = m === 'aflossen' ? -b.brain.swingSide : (Math.random() < 0.5 ? 1 : -1);
+      b.lookCD = 5 + Math.random() * 7;
+    }
+    b.drinkCD = (b.drinkCD ?? 15 + Math.random() * 60) - dt;
+    if (b.drinkCD <= 0 && (m === 'volgen' || m === 'tempo') && !stand && !steep && b.speed > 6 && b.grounded && !b.crashed) {
+      b.drinkT = DRINK_T;
+      b.drinkCD = 45 + Math.random() * 60;
+    }
+    if (b.finished && b.cheerT === undefined) b.cheerT = this.finishOrder[0] === b.name ? 4 : 0;
+    if (b.cheerT > 0) b.cheerT -= dt;
+    const a = riderAnim(b, dt, { stand, cheer: b.cheerT > 0 });
+    a.phase = b.pedalPhase;
+    a.speed = b.speed;
+    a.steer = b.steerA ?? 0;
+    b.rig.userData.animate(dt, a);
     groundRider(b.rig, t, b.z);
   }
 
@@ -287,7 +439,10 @@ export class Peloton {
   // Klassement: binnengekomen renners in volgorde, daarna op afstand.
   // Geeft [{name, z, isPlayer}], de speler heet 'YOU'.
   standings(player) {
-    const rows = this.riders.map((r) => ({ name: r === player ? 'YOU' : r.name, z: r.z, isPlayer: r === player }));
+    const rows = this.riders.map((r) => ({
+      name: r === player ? 'YOU' : r.name, z: r.z, isPlayer: r === player,
+      color: TEAMS[r.team]?.color ?? '#888', mate: r !== player && r.team === player.team,
+    }));
     const rank = (r) => {
       const i = this.finishOrder.indexOf(r.isPlayer ? 'YOU' : r.name);
       return i < 0 ? Infinity : i;
