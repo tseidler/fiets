@@ -48,13 +48,15 @@ export const RAINBOW = ['#0a7fdd', '#e3101f', '#16171c', '#f5e11b', '#2fa335'];
 const JERSEY_BASE = {
   rainbow: '#fbfbfb', yellow: '#ffd600', polka: '#ffffff', green: '#27b04b',
   rood: '#d62828', blauw: '#1e50c8', oranje: '#f77f00', zwart: '#23252c', turkoois: '#14b8c4',
+  paars: '#7b2cbf', roze: '#e83e8c', lime: '#8ac926', marine: '#12284c',
 };
 const JERSEY_SIDE = {
   rainbow: '#e7e9ee', yellow: '#d9b000', polka: '#e2e2e6', green: '#1d8a3a',
   rood: '#a81e1e', blauw: '#163b94', oranje: '#c56500', zwart: '#3a3d46', turkoois: '#0e8a93',
+  paars: '#5a1f8f', roze: '#b82a6c', lime: '#6a9f17', marine: '#24457c',
 };
 // Op donkere truien witte opdruk.
-const LIGHT_PRINT = new Set(['green', 'rood', 'blauw', 'zwart']);
+const LIGHT_PRINT = new Set(['green', 'rood', 'blauw', 'zwart', 'paars', 'roze', 'marine']);
 
 // Trui voor de capsule-torso (r178 CapsuleGeometry: u=0.25 = borst,
 // u=0.75 = rug, cilinderdeel v≈0.30–0.70; canvas-y = (1-v)*512).

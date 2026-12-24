@@ -6,14 +6,15 @@ import { CHARACTERS, BOTS, BIKES } from './data.js';
 import { IS_MOBILE } from './touch.js';
 import { buildRig, setDetail } from './models.js';
 import { riderSpec, RiderEngine, stepSpeed, jumpVy, packDraft, powerFor } from './physics.js';
-import { newBrain, decide, BOT_STEER } from './botBrain.js';
+import { newBrain, decide, BOT_STEER, HOME_T } from './botBrain.js';
 
 const GRAVITY = 22; // zelfde als game.js
 const CRASH_T = 1.6;
 const PEDAL_STROKE = 0.28;
 const REF_SPEED = 14;
 const CONTACT_DZ = 1.8; // m hart-op-hart: fietsen overlappen
-const CONTACT_DX = 0.8; // m zijwaarts: schouder aan schouder (stuur ≈ 0.45 m)
+const CONTACT_DX = 0.62; // m zijwaarts: schouder aan schouder (stuur ≈ 0.45 m)
+const CONTACT_SIDE_DZ = 1.2; // m: alleen zo ver naast elkaar duwen ze elkaar opzij
 const RIDER_HW = 0.3;
 // Rollende start: tijdens het aftellen rijdt het hele peloton al in
 // formatie met deze snelheid (m/s, ~32 km/u); bij ALLEZ gaat de koers los.
@@ -45,6 +46,9 @@ class Bot {
     this.spec = riderSpec(char, bike);
     this.engine = new RiderEngine(this.spec);
     this.brain = newBrain(char.style, rng);
+    // Na de start eerst in de eigen startbaan blijven (botBrain.js).
+    this.brain.home = x;
+    this.brain.homeT = HOME_T;
     this.jumpMod = Math.min(1.45, bike.jump * char.jump);
     this.z = z;
     this.x = x;
@@ -76,11 +80,16 @@ export class Peloton {
     this.stage = stage;
     this.finishOrder = []; // namen in volgorde van binnenkomst
     this.crashLog = []; // valpartijen van bots (debug, ?debug)
-    // De twee renners die de speler niet koos + de vaste computer-renners.
+    // De twee renners die de speler niet koos + de vaste computer-renners:
+    // elf tegenstanders, met de speler een peloton van twaalf.
     const chars = [...CHARACTERS.filter((c) => c.id !== playerChar.id), ...BOTS];
     const raceBikes = BIKES.filter((b) => b.type === 'race');
-    // Opstelling: voorste rij van 3, de speler middenin de tweede rij.
-    const grid = [[2.4, -1.5], [2.4, 0], [2.4, 1.5], [0, -1.5], [0, 1.5], [-2.4, -0.75], [-2.4, 0.75]];
+    // Opstelling [m vóór de speler, x]: vier rijen van drie, de speler
+    // middenin de derde rij (twee rijen vóór hem, één erachter).
+    const grid = [
+      [4.8, -1.5], [4.8, 0], [4.8, 1.5], [2.4, -1.5], [2.4, 0], [2.4, 1.5],
+      [0, -1.5], [0, 1.5], [-2.4, -1.5], [-2.4, 0], [-2.4, 1.5],
+    ];
     this.bots = chars.slice(0, grid.length).map((c, i) => {
       const bike = c.previewBike ? BIKES.find((b) => b.id === c.previewBike) : rng.pick(raceBikes);
       const bot = new Bot(c, bike, rng.fork(10 + i), startZ + grid[i][0], grid[i][1]);
@@ -108,7 +117,7 @@ export class Peloton {
     all.push(player);
     if (riding) {
       for (const b of this.bots) this.step(b, dt, player);
-      this.contacts(player);
+      this.contacts(player, dt);
     } else {
       // Aftellen = rollende start: in formatie mee, nog niet koersen.
       for (const b of this.bots) {
@@ -214,7 +223,7 @@ export class Peloton {
 
   // Contact tussen renners: schouder aan schouder duwen ze elkaar opzij (geen
   // val, wel even uit balans). Ook tussen speler en bots.
-  contacts(player) {
+  contacts(player, dt) {
     const all = this.riders;
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) {
@@ -222,10 +231,17 @@ export class Peloton {
         if (a.crashed || c.crashed || !a.grounded || !c.grounded) continue;
         const dz = a.z - c.z, dx = a.x - c.x;
         if (Math.abs(dz) >= CONTACT_DZ || Math.abs(dx) >= CONTACT_DX) continue;
-        const push = (CONTACT_DX - Math.abs(dx)) * 0.5;
-        const s = dx !== 0 ? Math.sign(dx) : (a === player ? 1 : -1);
-        a.x += s * push;
-        c.x -= s * push;
+        // Echt naast elkaar: zacht uit elkaar. De overlap verdwijnt in een
+        // paar frames i.p.v. in één schok, en wie naar de ander toe stuurde,
+        // stopt daarmee. Overlappen alleen de wielen, dan remt de achterste.
+        if (Math.abs(dz) < CONTACT_SIDE_DZ) {
+          const push = (CONTACT_DX - Math.abs(dx)) * Math.min(0.5, dt * 6);
+          const s = dx !== 0 ? Math.sign(dx) : (a === player ? 1 : -1);
+          a.x += s * push;
+          c.x -= s * push;
+          if (a !== player && a.vx * s < 0) a.vx = 0;
+          if (c !== player && c.vx * s > 0) c.vx = 0;
+        }
         // De achterste remt mee zodat hij niet door de ander heen rijdt.
         const rear = dz < 0 ? a : c, front = rear === a ? c : a;
         if (rear.speed > front.speed) rear.speed += (front.speed - rear.speed) * 0.5;

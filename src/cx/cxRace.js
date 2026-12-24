@@ -1,5 +1,5 @@
 // Veldrit in Zonhoven: rondjes rijden op het echte parcours (track.js) in de
-// wereld van cxWorld.js, tegen zeven computer-renners (cxField.js). Iedereen
+// wereld van cxWorld.js, tegen elf computer-renners (cxField.js). Iedereen
 // rijdt met dezelfde regels (cxRider.js: ondergrond, bochten, stilvallen,
 // ronden); hier zitten de besturing van de speler, de camera's, de HUD en de
 // uitslag. LAPS ronden (debug: ?laps=1).

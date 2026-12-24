@@ -1,7 +1,7 @@
 // node --test tests/ — koersgedrag van de computer-renners (src/botBrain.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newBrain, decide, gapTarget } from '../src/botBrain.js';
+import { newBrain, decide, gapTarget, keepClear } from '../src/botBrain.js';
 import { riderSpec, RiderEngine, stepSpeed, packDraft } from '../src/physics.js';
 import { BOTS, bikeById } from '../src/data.js';
 import { RNG } from '../src/rng.js';
@@ -66,4 +66,32 @@ test('stuurt naar het gat naast een obstakel, springt over een volle afzetting',
   const log = { z: 4, xa: -Infinity, xb: Infinity, d: 0.7, lat: 'full' };
   const b = decide(me, me.brain, { slope: 0, toFinish: Infinity, riders: [me], obstacles: [log] }, 0.05);
   assert.ok(b.jump);
+});
+
+test('keepClear: stuurt niet tegen een renner aan die naast hem rijdt', () => {
+  const me = { z: 0, x: 0 };
+  const side = { z: 0.5, x: 1.2 };
+  // wil naar x = 1.2 (het wiel van een ander), maar daar rijdt iemand naast hem
+  const r = keepClear(me, 1.2, [me, side], 3);
+  assert.ok(side.x - r.tx >= 0.8, `afstand ${(side.x - r.tx).toFixed(2)} m`);
+  assert.equal(r.yield, false);
+  // dezelfde renner ver vooruit hindert niet
+  assert.equal(keepClear(me, 1.2, [me, { z: 6, x: 1.2 }], 3).tx, 1.2);
+});
+
+test('keepClear: ingesloten tussen twee renners = midden houden en inhouden', () => {
+  const me = { z: 0, x: 0 };
+  const r = keepClear(me, 0, [me, { z: 0.4, x: 0.7 }, { z: 0.2, x: -0.7 }], 3);
+  assert.ok(Math.abs(r.tx) < 1e-9);
+  assert.equal(r.yield, true);
+});
+
+test('na de start blijft een renner in zijn startbaan i.p.v. naar een wiel te duiken', () => {
+  const me = bot('mo', 0, -1.5, 9);
+  me.brain.attackCD = 1e9;
+  me.brain.home = -1.5;
+  me.brain.homeT = 9;
+  const lead = { z: 2.4, x: 0, speed: 9, crashed: false };
+  const act = decide(me, me.brain, { slope: 0, toFinish: Infinity, riders: [me, lead], obstacles: [] }, 0.05);
+  assert.ok(Math.abs(act.tx - -1.5) < 0.2, `tx ${act.tx.toFixed(2)}`);
 });

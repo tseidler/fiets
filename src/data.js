@@ -56,6 +56,10 @@ export const BOTS = [
   { id: 'sven', name: 'Sven', jersey: 'oranje', number: 47, style: 'sprinter', mass: 82, ftp: 320, sprint: 980, stamina: 21, cda: 0.32, jump: 0.95, skin: 0xe0ac69, helmet: 0xf77f00 },
   { id: 'fleur', name: 'Fleur', jersey: 'turkoois', number: 62, style: 'klimmer', mass: 62, ftp: 275, sprint: 760, stamina: 17, cda: 0.27, jump: 1.08, skin: 0xc68642, helmet: 0x14b8c4 },
   { id: 'kees', name: 'Kees', jersey: 'zwart', number: 75, style: 'rouleur', mass: 78, ftp: 325, sprint: 820, stamina: 22, cda: 0.31, jump: 0.95, skin: 0xffdbac, helmet: 0x23252c },
+  { id: 'noor', name: 'Noor', jersey: 'paars', number: 83, style: 'klimmer', mass: 58, ftp: 262, sprint: 700, stamina: 16, cda: 0.26, jump: 1.1, skin: 0xe0ac69, helmet: 0x7b2cbf },
+  { id: 'daan', name: 'Daan', jersey: 'roze', number: 96, style: 'allround', mass: 71, ftp: 298, sprint: 860, stamina: 19, cda: 0.3, jump: 1.0, skin: 0xffdbac, helmet: 0xe83e8c },
+  { id: 'yara', name: 'Yara', jersey: 'lime', number: 108, style: 'sprinter', mass: 68, ftp: 285, sprint: 930, stamina: 19, cda: 0.29, jump: 1.0, skin: 0x8d5524, helmet: 0x8ac926 },
+  { id: 'tibo', name: 'Tibo', jersey: 'marine', number: 119, style: 'rouleur', mass: 76, ftp: 315, sprint: 830, stamina: 21, cda: 0.3, jump: 0.97, skin: 0xc68642, helmet: 0xf2f2f2 },
 ];
 
 // Fietsmodellen (public/models/bikes/<id>.glb, gebouwd met

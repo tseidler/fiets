@@ -1,21 +1,29 @@
-// Het veld in de veldrit: zeven computer-renners (de twee renners die de
-// speler niet koos + vijf uit BOTS) op veldritfietsen, met hetzelfde
+// Het veld in de veldrit: elf computer-renners (de twee renners die de
+// speler niet koos + negen uit BOTS) op veldritfietsen, met hetzelfde
 // rijgedrag als de speler (cxRider.js). Per renner een klein brein:
 //   - vermogen: basiswattage × vorm van de dag; vóór een steile strook
 //     aanzetten (zolang er stamina is), leeg = rustiger,
 //   - bochten: remmen tot de bochtsnelheid (met wat durf-variatie),
 //   - lijn: binnenbocht nemen, op rechte stukken een eigen voorkeurspositie,
 //   - inhalen: tragere renner vóór je → uitwijken naar de kant met ruimte,
-//     anders volgen.
-// Contact: wie achterop een ander rijdt, wordt afgeremd (geen val).
+//     anders volgen,
+//   - ruimte: nooit een renner in sturen die naast hem rijdt (keepClear uit
+//     botBrain.js); ingesloten = inhouden en erachter aansluiten.
+// Contact: wie achterop een ander rijdt, wordt afgeremd (geen val); wie
+// schouder aan schouder komt, wordt zacht opzij geduwd.
 import { CHARACTERS, BOTS, BIKES } from '../data.js';
 import { CxRider, BRAKE_DECEL } from './cxRider.js';
 import { IS_MOBILE } from '../touch.js';
 import { setDetail } from '../models.js';
+import { keepClear } from '../botBrain.js';
 
 // Startvak achter de streep: [meter achter de streep, zijwaarts].
-const GRID = [[4, 3], [4, 1], [4, -1], [4, -3], [7, 2], [7, 0], [7, -2], [10, 0]];
-const PLAYER_SLOT = 5; // tweede rij, midden
+// Drie rijen van vier op de 9 m brede startstrook.
+const GRID = [
+  [4, 3], [4, 1], [4, -1], [4, -3], [7, 3], [7, 1], [7, -1], [7, -3], [10, 3], [10, 1], [10, -1], [10, -3],
+];
+const PLAYER_SLOT = 5; // tweede rij, links van het midden
+const SIDE_DS = 1.0; // m langs de baan: dichterbij is het contact zijdelings
 const CONTACT_DS = 1.7; // m hart-op-hart langs de baan
 const CONTACT_DX = 0.6; // m zijwaarts
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -59,7 +67,7 @@ export class CxField {
         this.finishOrder.push(b);
       }
     }
-    if (riding) this.contacts(all);
+    if (riding) this.contacts(all, dt);
     for (const b of this.bots) {
       b.pose(dt);
       b.place(dt);
@@ -104,19 +112,34 @@ export class CxField {
       }
     }
     want = clamp(want, -half, half);
+    // Niet tegen een buurman aan sturen; ingesloten (bv. waar de baan
+    // versmalt) = inhouden tot er achter iemand plek is.
+    const clear = keepClear(b, want, all, half, (r) => r.progress);
+    want = clear.tx;
+    if (clear.yield) target *= 0.75;
     b.engine.setTarget(brake ? 0 : target);
     return { brake, steer: clamp((want - b.x) * 1.2, -1, 1) };
   }
 
   // Wie achterop een ander rijdt (overlap langs en naast de baan), wordt
   // teruggezet en afgeremd tot de snelheid van de voorste.
-  contacts(all) {
+  contacts(all, dt) {
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) {
         const a = all[i], b = all[j];
         if (a.crashed || b.crashed) continue;
         const ds = a.progress - b.progress;
         if (Math.abs(ds) >= CONTACT_DS || Math.abs(a.x - b.x) >= CONTACT_DX) continue;
+        if (Math.abs(ds) < SIDE_DS) {
+          // Naast elkaar: zacht uit elkaar i.p.v. iemand achteruit zetten.
+          const dx = a.x - b.x;
+          const s = dx !== 0 ? Math.sign(dx) : 1;
+          const push = (CONTACT_DX - Math.abs(dx)) * Math.min(0.5, dt * 6);
+          const lim = this.track.sample(a.s).width / 2 - 0.3;
+          a.x = clamp(a.x + s * push, -lim, lim);
+          b.x = clamp(b.x - s * push, -lim, lim);
+          continue;
+        }
         const [front, rear] = ds > 0 ? [a, b] : [b, a];
         rear.s -= CONTACT_DS - Math.abs(ds);
         if (rear.s < 0 && rear.lap > 0) { rear.s += this.track.L; rear.lap -= 1; }

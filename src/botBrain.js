@@ -11,12 +11,20 @@
 //             het wiel (uit de wind) zolang hij dat tempo kan houden; rijdt
 //             die voorganger te traag, dan gaat hij erlangs;
 //   tempo   — anders z'n eigen tempo rond het basiswattage.
+// Ruimte: hij stuurt nooit een renner in die naast hem rijdt (keepClear);
+// past hij nergens meer tussen, dan houdt hij in en schuift erachter aan.
+// De eerste seconden na de start blijft iedereen in zijn eigen baan.
 // Obstakels: sturen naar het gat als dat op tijd lukt, anders springen. Een
 // klein deel ziet hij te laat (MISS) en dan valt hij, net als de speler.
 import { powerFor, jumpVy } from './physics.js';
 
 const LOOK = 30; // m vooruit kijken naar een voorganger
-const FOLLOW_GAP = 2.0; // m hart-op-hart achter de voorganger (fiets ≈ 1.7 m)
+const FOLLOW_GAP = 2.2; // m hart-op-hart achter de voorganger (fiets ≈ 1.7 m)
+const ALONG = 1.8; // m langs de weg: dichterbij rijdt een ander 'naast' je (fietsen overlappen)
+const INLINE = 0.45; // m zijwaarts: dichterbij rijdt hij in dezelfde baan (voor/achter, niet naast)
+const NEAR = 1.2; // m langs de weg: dichterbij rijdt hij echt schouder aan schouder
+const SIDE_GAP = 0.85; // m hart-op-hart zijwaarts die hij van een buurman houdt (stuur ≈ 0.45 m)
+export const HOME_T = 9; // s na de start waarin hij van zijn startbaan naar zijn voorkeursbaan schuift
 const EDGE = 0.2; // zoveel blijft hij van de wegrand (ctx.roadHalf = halve wegbreedte)
 export const BOT_STEER = 4.2; // m/s zijwaarts, zoals de speler
 const MISS = 0.035;
@@ -27,6 +35,77 @@ const ATTACK_RATE_HILL = { klimmer: 0.06, rouleur: 0.01, allround: 0.02, sprinte
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+// Zijwaartse ruimte. Renners die naast me rijden begrenzen waar ik heen mag
+// sturen. Schouder aan schouder (binnen NEAR langs de weg) blijf ik SIDE_GAP
+// van ze af, aan mijn eigen kant; overlappen alleen de wielen (tot ALONG),
+// dan kom ik niet dichterbij dan ik al ben, maar hoef ik ook niet weg. Past dat niet meer (ingesloten tussen twee renners of tussen
+// een renner en de wegrand), dan krijg ik het midden van wat er is en
+// yield = true als ik er (half) achter zit: dan houd ik in.
+// pos(r) = positie langs de weg (z op de weg, progress in de veldrit).
+export function keepClear(me, tx, riders, lim, pos = (r) => r.z) {
+  let lo = -lim, hi = lim; // waar ik heen mag sturen
+  let slotLo = -lim, slotHi = lim; // de plek tussen de renners naast/voor me, met volle SIDE_GAP
+  let behind = false; // rijdt een van hen duidelijk vóór mij?
+  let creep = false;
+  const p = pos(me);
+  for (const o of riders) {
+    if (o === me || o.crashed) continue;
+    const d = pos(o) - p;
+    if (Math.abs(d) > ALONG) continue;
+    // Recht voor of achter me (zelfde baan) is geen buurman: daar los je
+    // het met afstand houden op, niet met uitwijken.
+    if (Math.abs(o.x - me.x) < INLINE) continue;
+    const gap = Math.abs(d) < NEAR ? SIDE_GAP : Math.min(SIDE_GAP, Math.abs(o.x - me.x));
+    if (o.x > me.x) hi = Math.min(hi, o.x - gap);
+    else lo = Math.max(lo, o.x + gap);
+    if (d > -0.3) {
+      if (o.x > me.x) slotHi = Math.min(slotHi, o.x - SIDE_GAP);
+      else slotLo = Math.max(slotLo, o.x + SIDE_GAP);
+      if (d > 0.3) behind = true;
+      // Half achter iemand met te weinig zijruimte om ernaast te komen:
+      // niet verder opschuiven (anders eindigt hij schouder aan schouder).
+      if (d > 0.3 && Math.abs(o.x - me.x) < SIDE_GAP - 0.05) creep = true;
+    }
+  }
+  // Geen volwaardige plek tussen de renners naast/voor me en ik zit er (half)
+  // achter: niet ertussen wringen maar inhouden en erachter blijven.
+  const tight = (slotLo > slotHi && behind) || creep;
+  if (lo > hi) return { tx: clamp((lo + hi) / 2, -lim, lim), yield: tight };
+  return { tx: clamp(tx, lo, hi), yield: tight };
+}
+
+// Waar hij langs een voorganger gaat: aan de kant waar hij al rijdt (anders
+// duikt een hele rij dezelfde kant op), en rijdt hij er al ruim naast, dan
+// houdt hij gewoon zijn eigen lijn (tx).
+function passX(me, lead, tx) {
+  const dx = me.x - lead.x;
+  if (Math.abs(dx) >= 1.1) return tx;
+  const side = Math.abs(dx) > 0.25 ? Math.sign(dx) : (lead.x > 0 ? -1 : 1);
+  return lead.x + side * 1.3;
+}
+
+// Baan om een trage voorganger in te halen, of null als er geen vrije is:
+// eerst de kant waar hij al rijdt, dan de andere. Vrij = binnen de weg en
+// geen renner in die baan tussen hemzelf en net voorbij de voorganger. Zo
+// blijft hij in het wiel tot er echt plek is, i.p.v. half naast iemand te
+// gaan hangen.
+function passLane(me, lead, tx, riders, lim) {
+  const dx = me.x - lead.x;
+  if (Math.abs(dx) >= 1.1) return tx; // rijdt er al naast
+  const first = Math.abs(dx) > 0.25 ? Math.sign(dx) : (lead.x > 0 ? -1 : 1);
+  for (const side of [first, -first]) {
+    const x = lead.x + side * 1.3;
+    if (Math.abs(x) > lim) continue;
+    let free = true;
+    for (const o of riders) {
+      if (o === me || o === lead || o.crashed) continue;
+      if (o.z > me.z - ALONG && o.z < lead.z + ALONG + 0.4 && Math.abs(o.x - x) < SIDE_GAP) { free = false; break; }
+    }
+    if (free) return x;
+  }
+  return null;
+}
+
 export function newBrain(style, rng) {
   return {
     style,
@@ -36,6 +115,8 @@ export function newBrain(style, rng) {
     attackCD: rng.range(15, 35),
     tempo: rng.range(0.93, 1.0),
     lane: rng.range(-1.6, 1.6),
+    home: null, // startbaan (x); peloton.js zet hem
+    homeT: 0, // s dat hij die nog aanhoudt
     sprintAt: (style === 'sprinter' ? 380 : 260) + rng.range(-60, 60),
     miss: new WeakMap(), // obstakel → ziet hij te laat?
   };
@@ -50,12 +131,16 @@ export function decide(me, b, ctx, dt) {
   const hill = ctx.slope > 0.035;
   const lim = (ctx.roadHalf ?? 3.5) - EDGE; // verder opzij wil hij niet
 
-  // Voorganger: dichtstbijzijnde renner vóór hem.
-  let lead = null;
+  // Voorganger: de renner vóór hem die het meest in zijn eigen baan rijdt
+  // (1 m opzij telt als 3 m verder weg), niet zomaar de dichtstbijzijnde:
+  // anders duikt een hele rij naar hetzelfde wiel.
+  let lead = null, leadCost = Infinity;
   for (const o of ctx.riders) {
     if (o === me || o.crashed) continue;
     const dz = o.z - me.z;
-    if (dz > 1 && dz < LOOK && (!lead || dz < lead.z - me.z)) lead = o;
+    if (dz <= 1 || dz >= LOOK) continue;
+    const cost = dz + 3 * Math.abs(o.x - me.x);
+    if (cost < leadCost) { lead = o; leadCost = cost; }
   }
 
   b.attackCD -= dt;
@@ -63,16 +148,25 @@ export function decide(me, b, ctx, dt) {
   const tempoW = spec.ftp * b.tempo * (b.style === 'klimmer' && hill ? 1.08 : 1) * (tank < 0.4 ? 0.88 : 1);
 
   let P;
-  let tx = Math.max(-lim + 0.4, Math.min(lim - 0.4, b.lane));
+  // Eigen baan: vlak na de start nog de startbaan, daarna geleidelijk de
+  // voorkeursbaan.
+  let lane = b.lane;
+  if (b.homeT > 0 && b.home !== null) {
+    b.homeT -= dt;
+    const k = clamp(b.homeT / HOME_T, 0, 1);
+    lane = b.lane + (b.home - b.lane) * k * k * (3 - 2 * k);
+  }
+  const settling = b.homeT > HOME_T * 0.5; // eerste helft: nog niet van baan wisselen om te volgen
+  let tx = Math.max(-lim + 0.4, Math.min(lim - 0.4, lane));
   let brake = 0; // m/s² extra vertraging (alleen bij aansluiten)
   if (ctx.toFinish < b.sprintAt && !engine.exhausted) {
     b.mode = 'sprint';
     P = spec.maxPower;
-    if (lead) tx = lead.x + (lead.x > 0 ? -1.2 : 1.2); // uit het wiel komen
+    if (lead) tx = passX(me, lead, tx); // uit het wiel komen
   } else if (b.attackT > 0 && tank > 0.3) {
     b.mode = 'aanval';
     P = spec.ftp * 1.35;
-    if (lead) tx = lead.x + (lead.x > 0 ? -1.3 : 1.3);
+    if (lead) tx = passX(me, lead, tx);
   } else {
     const rate = (hill ? ATTACK_RATE_HILL : ATTACK_RATE)[b.style] ?? 0.008;
     if (b.attackCD <= 0 && tank > 0.7 && ctx.toFinish > 1200 && b.rng.chance(rate * dt)) {
@@ -90,23 +184,34 @@ export function decide(me, b, ctx, dt) {
       brake = me.speed > vWant + 0.4 ? Math.min(3, (me.speed - vWant) * 2) : 0;
       const vRef = Math.max(me.speed, 3);
       P = powerFor(spec, vWant, ctx.slope, me.draft, ctx.rollMul ?? 1) + (vWant - me.speed) * spec.mass * 1.2 * vRef;
-      if (powerFor(spec, lead.speed, ctx.slope, 1) < tempoW * 0.6 && dz < 6) {
-        // Voorganger rijdt duidelijk trager dan zijn eigen tempo (zelfs in de
-        // wind zou hij dat met 60% van zijn tempowattage halen): erlangs.
+      // Voorganger rijdt duidelijk trager dan zijn eigen tempo (zelfs in de
+      // wind zou hij dat met 60% van zijn tempowattage halen): erlangs, als
+      // er een vrije baan is. Niet in de eerste seconden na de start: dan
+      // komt het hele peloton nog samen op snelheid.
+      const slow = !(b.homeT > 0) && dz < 6 && powerFor(spec, lead.speed, ctx.slope, 1) < tempoW * 0.6;
+      const px = slow ? passLane(me, lead, tx, ctx.riders, lim) : null;
+      if (px !== null) {
         b.mode = 'passeren';
         P = tempoW;
         brake = 0;
-        tx = lead.x + (lead.x > 0 ? -1.3 : 1.3);
+        tx = px;
       } else {
         b.mode = 'volgen';
         // Niet tot het gaatje: hoe leger de tank, hoe eerder hij lost.
         P = Math.min(P, spec.ftp * (tank > 0.5 ? 1.6 : tank > 0.25 ? 1.2 : 1.0));
-        tx = lead.x;
+        if (!settling) tx = lead.x;
       }
     } else {
       b.mode = 'tempo';
       P = tempoW;
     }
+  }
+  // Niet tegen een buurman aan sturen; ingesloten = inhouden.
+  const clear = keepClear(me, tx, ctx.riders, lim);
+  tx = clear.tx;
+  if (clear.yield && b.mode !== 'sprint') {
+    P *= 0.7; // niet te hard: remmen plant zich door het hele peloton voort
+    brake = Math.max(brake, 0.5);
   }
   engine.setTarget(P);
 
